@@ -1,0 +1,1 @@
+{ "name": "tobikomi", "private": true, "type": "module", "scripts": { "build": "node tools/build.mjs", "test": "node --test tools/sim.test.mjs" } }
