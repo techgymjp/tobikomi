@@ -6,7 +6,7 @@ const LOC = { ja: 'ja_JP', en: 'en_US', es: 'es_ES', pt: 'pt_BR', de: 'de_DE', f
 const ver = Date.now().toString(36);
 const li = n => `<li><div><h3 data-t="s${n}t"></h3><p data-t="s${n}"></p></div></li>`;
 for (const l of LANGS) {
-  const t = text(l), b = l === 'ja' ? '' : '../', title = esc(l === 'ja' ? '高飛び込み：水しぶきを消す10m飛込ゲーム' : `${t.title} – ${t.sub}`), d = esc(t.desc), img = `${SITE}og/${l}.jpg`;
+  const t = text(l), b = l === 'ja' ? '' : '../', title = esc(l === 'ja' ? '高飛び込み：水しぶきを消す10m飛込ゲーム' : `${t.title} – ${t.sub}`), d = esc(t.desc), img = `${SITE}og/${l}.jpg?2`;
   const html = `<!DOCTYPE html>
 <html lang="${l}" dir="${RTL.includes(l) ? 'rtl' : 'ltr'}"${l === 'ja' ? '' : ` data-page="${l}"`}>
 <head>
@@ -14,7 +14,7 @@ for (const l of LANGS) {
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${title}</title>
 <meta name="description" content="${d}">
-<meta name="theme-color" content="#d9eef2">
+<meta name="theme-color" content="#0a1420">
 <link rel="canonical" href="${urlOf(l)}">
 ${LANGS.map(x => `<link rel="alternate" hreflang="${x}" href="${urlOf(x)}">`).join('\n')}
 <meta property="og:type" content="website">
@@ -35,7 +35,7 @@ ${LANGS.map(x => `<link rel="alternate" hreflang="${x}" href="${urlOf(x)}">`).jo
 <link rel="icon" href="${b}og/icon.png">
 <link rel="apple-touch-icon" href="${b}og/icon.png">
 <link rel="stylesheet" href="${b}css/style.css?${ver}">
-${['vendor/three.module.min.js', 'vendor/three.core.min.js', 'js/scene.js', 'js/audio.js', 'js/i18n.js', 'js/sim.js', 'js/config.js'].map(f => `<link rel="modulepreload" href="${b}${f}">`).join('\n')}
+${['vendor/three.module.min.js', 'vendor/three.core.min.js', 'js/scene.js', 'js/diver.js', 'js/audio.js', 'js/i18n.js', 'js/sim.js', 'js/config.js'].map(f => `<link rel="modulepreload" href="${b}${f}">`).join('\n')}
 </head>
 <body data-at="title">
 <canvas id="c"></canvas>

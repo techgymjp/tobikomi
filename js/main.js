@@ -32,7 +32,7 @@ function figure(pose, angle, extra) {
   const sk = skeleton(pose), P = v => { const [x, y] = turn(v, angle); return `${(52 + x * 36).toFixed(1)} ${(52 - y * 36).toFixed(1)}`; };
   const L = (w, c, ...n) => `<path d="M${P(sk[n[0]].a)}${n.map(k => 'L' + P(sk[k].b)).join('')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
   const [hx, hy] = P(sk.head.b).split(' ');
-  return `<svg viewBox="0 0 104 104" aria-hidden="true">${L(6, '#c98556', 'thigh', 'shin', 'foot')}${L(10, '#e2402b', 'low', 'up')}<circle cx="${hx}" cy="${hy}" r="5.5" fill="#2b1d1a"/>${L(4.5, '#d99a6c', 'uarm', 'farm', 'hand')}${extra}</svg>`;
+  return `<svg viewBox="0 0 104 104" aria-hidden="true">${L(6, '#c98556', 'thigh', 'shin', 'foot')}${L(10, '#17305f', 'low', 'up')}<circle cx="${hx}" cy="${hy}" r="5.5" fill="#2b1d1a"/>${L(4.5, '#d99a6c', 'uarm', 'farm', 'hand')}${extra}</svg>`;
 }
 const A = d => `<path d="${d}" fill="none" stroke="#0a4f8f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`, dot = (r, f = '#0a4f8f') => `<circle cx="86" cy="80" r="${r}" fill="${f}"/>`;
 const art = [
@@ -44,7 +44,7 @@ const art = [
 document.querySelectorAll('#how li').forEach((li, i) => li.insertAdjacentHTML('afterbegin', art[i]));
 
 // ── 画面の切り替え ──
-const view = createScene($('c'), { mobile });
+let view = null;
 let dive = new Dive(), at = 'title', since = null, wall = 0, shown = false, rate = speed, cheered = false;
 let best = parseInt(store.get('best')) || null;
 const go = s => { at = s; body.dataset.at = s; };
@@ -161,8 +161,11 @@ function advance(dt) {
   }
 }
 // 確認と、紹介画像を作る時に使う入口
-if (q.has('test')) window.game = { get dive() { return dive; }, set dive(d) { dive = d; }, advance, view, go, entered, start, C, get since() { return since; }, set since(s) { since = s; }, get wall() { return wall; } };
+if (q.has('test')) window.game = { get dive() { return dive; }, set dive(d) { dive = d; }, advance, get view() { return view; }, go, entered, start, C, get since() { return since; }, set since(s) { since = s; }, get wall() { return wall; } };
 
 // ── 読み込み：音と絵がすべてそろってから始められる ──
+const part = [0, 0], bar = (i, p) => { part[i] = p; $('play').style.setProperty('--p', part[0] * .7 + part[1] * .3); };
+view = await createScene($('c'), { mobile, base: new URL('../data/', import.meta.url).href, progress: p => bar(0, p) });
 view.warm(dive); requestAnimationFrame(frame);
-snd.load(p => $('play').style.setProperty('--p', p)).catch(() => {}).then(() => { $('play').disabled = false; body.dataset.ready = 1; });
+await snd.load(p => bar(1, p)).catch(() => {});
+$('play').disabled = false; body.dataset.ready = 1;

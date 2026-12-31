@@ -5,14 +5,14 @@ export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const mix = (a, b, t) => a + (b - a) * t;
 
 // 体の各部の長さ
-export const LEN = { low: .25, up: .28, head: .23, thigh: .41, shin: .40, foot: .16, uarm: .28, farm: .25, hand: .17, headR: .11 };
+export const LEN = { low: .235, up: .217, head: .23, thigh: .376, shin: .412, foot: .187, uarm: .242, farm: .222, hand: .17, headR: .115 };
 const MASS = { low: .25, up: .25, head: .08, thigh: .20, shin: .09, foot: .03, uarm: .055, farm: .032, hand: .013 };
 
 // 関節の角度。hip/kneeは曲げ、curlは背中の丸め、armは0で下・180で頭上、footは0でつま先まで伸びる
 export const POSE = {
-  stand:    { hip: 0,   knee: 0,   curl: 0,   neck: 0,  arm: 8,   elbow: 6,  foot: 86 },
-  crouch:   { hip: 78,  knee: 92,  curl: 42,  neck: -28, arm: -40, elbow: 4,  foot: 98 },
-  straight: { hip: 0,   knee: 0,   curl: 0,   neck: 0,  arm: 180, elbow: 0,  foot: 4 },
+  stand:    { hip: 0,   knee: 0,   curl: 0,   neck: 0,  arm: 6,   elbow: 10,  foot: 62 },
+  crouch:   { hip: 78,  knee: 92,  curl: 42,  neck: -28, arm: -40, elbow: 6,  foot: 76 },
+  straight: { hip: 0,   knee: 0,   curl: 0,   neck: 0,  arm: 180, elbow: 0,  foot: 8 },
   tuck:     { hip: 128, knee: 138, curl: 62,  neck: 22, arm: 104, elbow: -80, foot: 14 },
   float:    { hip: 28,  knee: 45,  curl: 4,   neck: -6, arm: 74,  elbow: 14, foot: 20 },
 };
@@ -23,8 +23,10 @@ export function skeleton(p) {
   const up = a => [Math.sin(a * R), Math.cos(a * R)];
   const down = a => [Math.sin(a * R), -Math.cos(a * R)];
   const seg = {}, add = (n, from, d) => { const to = [from[0] + d[0] * LEN[n], from[1] + d[1] * LEN[n]]; seg[n] = { a: from, b: to }; return to; };
-  const mid = add('low', [0, 0], up(p.curl * .35)), sh = add('up', mid, up(p.curl));
+  const mid = add('low', [0, 0], up(p.curl * .35)); let sh = add('up', mid, up(p.curl));
   add('head', sh, up(p.curl + p.neck));
+  // 腕を頭上へ上げると、肩も持ち上がる
+  const lift = clamp((p.arm - 95) / 80, 0, 1) * (p.elbow > -40 ? .05 : 0), n = up(p.curl); sh = [sh[0] + n[0] * lift, sh[1] + n[1] * lift];
   const kn = add('thigh', [0, 0], down(p.hip)), an = add('shin', kn, down(p.hip - p.knee));
   add('foot', an, down(p.hip - p.knee + p.foot));
   const el = add('uarm', sh, down(p.arm - p.curl)), wr = add('farm', el, down(p.arm + p.elbow - p.curl));
@@ -63,7 +65,7 @@ export class Dive {
     if (this.phase === 'push') { const k = clamp(this.t / C.pushTime, 0, 1); p = mixPose(this.from, POSE.straight, k); a = C.lean * k; }
     this.pose = p; this.sk = skeleton(p); this.angle = a;
     const toe = turn(this.sk.foot.b, a), heel = turn(this.sk.foot.a, a);
-    this.x = -.02 - toe[0]; this.y = C.platform + .03 - Math.min(toe[1], heel[1]);
+    this.x = -.02 - toe[0]; this.y = C.platform - .019 - Math.min(toe[1], heel[1]);
   }
   setCrouch(k) { if (this.phase === 'ready') { this.crouch = clamp(k, 0, 1); this.stand(); } }
   jump(strength) {

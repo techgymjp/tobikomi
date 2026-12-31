@@ -10,3 +10,10 @@
 - 共有画像は `tools/og.mjs`、計算の確認は `npm test`
 - 描画に three.js 0.180.0（MIT、`vendor/`）
 - 公開は GitHub Pages、`main` ブランチの直下
+
+## 見た目の素材
+
+- 選手：MakeHuman / MPFB2 の人体（CC0。PyPIの `anny` 0.6.2 に入っているもの）から `tools/assets/diver.py` で作る → `data/diver.*`
+- 会場：`tools/assets/hall.py` がBlender（`bpy` 4.5）で室内プールを組み、光を計算して画像に焼き込む → `data/plate.jpg`（観客席側）`deck.jpg`（床）`big.jpg` `rest.jpg`（飛び込み台）`env.jpg`（映り込み）
+- 水面の波と光の網目：`tools/assets/water.py` → `data/water.jpg`
+- 毎回計算しているのは、選手（骨と影）、水面と水中、しぶきだけ

@@ -1,191 +1,130 @@
-// 見た目。軽くするため、影や後処理は使わず、動かない物は1つの形にまとめて描く
+// 見た目。会場の光は前もって計算して画像に焼き込んである。毎回計算するのは、選手と水だけ
 import * as T from '../vendor/three.module.min.js';
-import { LEN, turn, clamp } from './sim.js';
+import { clamp } from './sim.js';
+import { loadDiver } from './diver.js';
 
-const col = c => new T.Color(c);
-const SKY = '#d9eef2';
+const END = '\n#include <colorspace_fragment>\n';
+// 水と床で共通の計算。会場の映り込みは、反射した光の線が観客席側の板に当たる所の色を読む
+const COMMON = `precision highp float;uniform sampler2D tPlate,tWater;uniform float uT;varying vec3 vP;
+vec3 lin(vec3 c){return pow(c,vec3(2.2));}
+vec3 plate(vec3 p,vec3 r,float b){if(r.z>-.02)return vec3(.012,.02,.03);float t=(-17.-p.z)/r.z;vec2 h=p.xy+r.xy*t;vec3 c=texture2D(tPlate,vec2(h.x/44.+.5,clamp(h.y/22.,.0,.995)),b).rgb;c+=c*c*c*c*1.6;return mix(c,vec3(.014,.022,.03),smoothstep(22.,30.,h.y));}
+vec3 ripple(vec2 p,float a){vec2 s=texture2D(tWater,p*.16+vec2(uT*.018,uT*.011)).rg+texture2D(tWater,p*.41+vec2(-uT*.03,uT*.021)).rg-1.;return normalize(vec3(s.x*a,1.,s.y*a));}`;
+// プールの中：底と壁のタイル、光の網目、深さによる青さ
+const POOL = `
+vec3 pool(vec3 p,vec3 d,float extra){float tf=d.y<-.001?(-5.-p.y)/d.y:1e3,tb=d.z<-.001?(-8.-p.z)/d.z:1e3,tl=d.x<-.001?(-3.-p.x)/d.x:1e3;float t=min(tf,min(tb,tl));t=min(t,60.);vec3 h=p+d*t;
+vec2 g=t==tf?h.xz:t==tb?h.xy:h.zy;float fw=max(fwidth(g.x),fwidth(g.y))*4.;vec2 q=abs(fract(g*4.)-.5);float line=smoothstep(.44-fw,.49,max(q.x,q.y))*clamp(1.-fw*1.4,0.,1.);
+vec3 c=mix(vec3(.50,.74,.80),vec3(.30,.52,.60),line*.75);if(t==tf){float l=abs(fract(h.x/2.5+.1)-.5)*2.5;c=mix(c,vec3(.02,.06,.16),1.-smoothstep(.12,.12+fw*.1+.01,l));}
+float ca=texture2D(tWater,h.xz*.31+h.y*.12+vec2(uT*.02,-uT*.014)).b*texture2D(tWater,h.zx*.24+h.y*.1-vec2(uT*.017,uT*.02)).b;c*=.50+2.6*ca+.25*smoothstep(-5.,0.,h.y)-(t==tf?0.:1.3*ca);
+float L=t+extra;return c*exp(-L*vec3(.36,.085,.05))+vec3(.004,.10,.19)*(1.-exp(-L*.17));}`;
+const WAVE = `uniform float uT;varying vec3 vP;float swell(vec2 p){return .011*sin(p.x*2.1+uT*1.3)+.007*sin(p.x*4.7-uT*1.9+p.y)+.004*sin(p.x*9.3+uT*2.7);}`;
 
-// 色付きの形をまとめて1つにする
-function merge(list) {
-  const pos = [], nor = [], color = [];
-  for (const [geo, c, m] of list) {
-    const g = geo.index ? geo.toNonIndexed() : geo; if (m) g.applyMatrix4(m);
-    pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array);
-    if (g.attributes.color) color.push(...g.attributes.color.array);
-    else { const k = col(c); for (let i = 0; i < g.attributes.position.count; i++) color.push(k.r, k.g, k.b); }
+export async function createScene(canvas, { mobile, base, progress }) {
+  let done = 0; const total = 10, tick = v => (progress(++done / total), v);
+  const get = (u, kind) => fetch(u).then(r => { if (!r.ok) throw Error(u); return r[kind](); }).then(tick);
+  const image = u => new Promise((ok, ng) => { const i = new Image(); i.onload = () => ok(tick(i)); i.onerror = () => ng(Error(u)); i.src = base + u; });
+  const [diver, iPlate, iDeck, iBig, iRest, iWater, iEnv, setMeta, setBin] = await Promise.all([loadDiver(base, get), ...['plate.jpg', 'deck.jpg', 'big.jpg', 'rest.jpg', 'water.jpg', 'env.jpg'].map(image), get(base + 'set.json', 'json'), get(base + 'set.bin', 'arrayBuffer')]);
+
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
+  const aniso = Math.min(mobile ? 4 : 8, renderer.capabilities.getMaxAnisotropy());
+  const tex = (img, srgb = true, wrap = T.ClampToEdgeWrapping) => { const t = new T.Texture(img); if (srgb) t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = wrap; t.anisotropy = aniso; t.needsUpdate = true; return t; };
+  const tPlate = tex(iPlate); tPlate.wrapS = T.MirroredRepeatWrapping; const tDeck = tex(iDeck); tDeck.wrapS = T.MirroredRepeatWrapping; const tWater = tex(iWater, false, T.RepeatWrapping);
+  const scene = new T.Scene(); scene.background = new T.Color('#070c12'); const cam = new T.PerspectiveCamera(50, 1, .3, 90);
+  const env = tex(iEnv); env.mapping = T.EquirectangularReflectionMapping; const pm = new T.PMREMGenerator(renderer); scene.environment = pm.fromEquirectangular(env).texture; scene.environmentIntensity = .95; pm.dispose(); env.dispose();
+  const key = new T.DirectionalLight('#fff1df', 3.1), sun = new T.Vector3(3.2, 9, 5.5), rim = new T.DirectionalLight('#b9d4ff', 1.5); rim.position.set(-4, 5, -9); scene.add(key, key.target, rim);
+  key.castShadow = true; key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { left: -1.5, right: 1.5, top: 1.5, bottom: -1.5, near: 1, far: 22 }); key.shadow.bias = -.0012; key.shadow.normalBias = .012; key.shadow.radius = 3;
+  const uni = { uT: { value: 0 }, tPlate: { value: tPlate }, tWater: { value: tWater } };
+
+  // 会場。落ちている間は、カメラが動くぶん背景が縦に流れる
+  const uBlur = { value: 0 }, uSoft = { value: 0 };
+  const wall = new T.Mesh(new T.PlaneGeometry(132, 22), new T.ShaderMaterial({ depthWrite: false, uniforms: { t: { value: tPlate }, uBlur, uSoft }, vertexShader: 'varying vec2 v;void main(){v=vec2((uv.x-.5)*3.+.5,uv.y);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: 'varying vec2 v;uniform sampler2D t;uniform float uBlur,uSoft;void main(){vec3 c=vec3(0.);for(int i=0;i<5;i++){vec3 s=texture2D(t,v+vec2(0.,(float(i)-2.)*uBlur),uSoft).rgb;c+=s+s*s*s*s*.8;}gl_FragColor=vec4(c*.2,1.);' + END + '}' })); wall.position.set(0, 11, -17); wall.renderOrder = -3; scene.add(wall);
+  for (const [k, img] of [['big', iBig], ['rest', iRest]]) {
+    const m = setMeta[k], g = new T.BufferGeometry(); let o = m.at; g.setAttribute('position', new T.BufferAttribute(new Float32Array(setBin, o, m.n * 3), 3)); o += m.n * 12; g.setAttribute('uv', new T.BufferAttribute(new Float32Array(setBin, o, m.n * 2), 2)); o += m.n * 8; g.setIndex(new T.BufferAttribute(new Uint32Array(setBin, o, m.i), 1));
+    scene.add(new T.Mesh(g, new T.MeshBasicMaterial({ map: tex(img), toneMapped: false, side: T.DoubleSide })));
   }
-  const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new T.Float32BufferAttribute(color, 3));
-  return g;
-}
-const at = (x, y, z) => new T.Matrix4().makeTranslation(x, y, z);
-const box = (x0, x1, y0, y1, z0, z1, c) => [new T.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), c, at((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)];
+  const shade = new T.Mesh(new T.PlaneGeometry(6, 2.6).rotateX(-Math.PI / 2), new T.ShadowMaterial({ opacity: .5 })); shade.position.set(-3, 10.006, 0); shade.receiveShadow = true; scene.add(shade);
+  const vs = 'varying vec3 vP;void main(){vP=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);}';
+  // ぬれた床
+  const dg = []; for (const [x0, x1, z0, z1] of [[-66, -3, -17, 1.2], [-3, 66, -17, -8]]) dg.push(new T.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, .12, (z0 + z1) / 2));
+  const dm = new T.ShaderMaterial({ uniforms: { ...uni, tDeck: { value: tDeck } }, vertexShader: vs, fragmentShader: COMMON + 'uniform sampler2D tDeck;void main(){vec3 v=normalize(vP-cameraPosition);vec3 c=texture2D(tDeck,vec2(vP.x/44.+.5,(1.-vP.z)/18.)).rgb*.82;float w=smoothstep(.42,.62,texture2D(tWater,vP.xz*.021,2.).r*.6+texture2D(tWater,vP.zx*.008,2.).g*.4);vec3 n=ripple(vP.xz*3.,.02+.03*(1.-w));float f=.03+.97*pow(1.-max(0.,dot(-v,n)),5.);gl_FragColor=vec4(mix(c*mix(1.,.9,w),plate(vP,reflect(v,n),mix(3.5,1.2,w)),min(.75,f*(.45+.75*w))),1.);' + END + '}' });
+  for (const g of dg) scene.add(new T.Mesh(g, dm));
+  const side = new T.Mesh(new T.PlaneGeometry(60, 6), new T.MeshBasicMaterial({ color: '#0b2233', toneMapped: false })); side.position.set(-33, -2.88, .9); scene.add(side);
 
-function hallTexture(max) {
-  const W = 1024, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  // 画像の上端が高さ22m、下端が0m。横は26m分
-  const Y = m => H * (1 - m / 22), fill = (s, x, y, w, h) => { g.fillStyle = s; g.fillRect(x, y, w, h); };
-  fill('#c3dfe6', 0, 0, W, H);
-  let gr = g.createLinearGradient(0, Y(19), 0, Y(6.5)); gr.addColorStop(0, '#9fd0ea'); gr.addColorStop(.6, '#d7eff6'); gr.addColorStop(1, '#fdf6e6');
-  g.fillStyle = gr; g.fillRect(0, Y(19), W, Y(6.5) - Y(19));
-  // 窓の外の木立
-  g.fillStyle = '#a9cfc4'; for (let i = 0; i < 26; i++) { g.beginPath(); g.ellipse(i * 42 + 10, Y(6.5), 34, 20 + (i * 37 % 26), 0, 0, 7); g.fill(); }
-  for (let i = 0; i < 8; i++) fill('#f4fafa', i * 128 - 4, Y(19), 8, Y(6.5) - Y(19));
-  for (const m of [19, 14.8, 10.6, 6.5]) fill('#f4fafa', 0, Y(m) - 4, W, 8);
-  fill('#e9f3f3', 0, 0, W, Y(19)); for (let i = 0; i < 4; i++) fill('#cfe2e6', i * 256 + 40, 0, 26, Y(19));
-  // 観客席
-  fill('#e4eef0', 0, Y(6.3), W, Y(5.6) - Y(6.3)); fill('#2f7fa6', 0, Y(5.6), W, Y(1.7) - Y(5.6));
-  const shirt = ['#f6f3ea', '#e9b84e', '#d9604a', '#9cc7d8', '#48627c', '#f0d9c9', '#7bb39a'], skin = ['#f0c9a4', '#c98f62', '#8a5a3c', '#e8b68c', '#5d3b28'];
-  for (let r = 0; r < 6; r++) {
-    const y = Y(5.35 - r * .62), s = 11.5 + r * .9; fill('#256a8d', 0, y + s * 1.15, W, 3);
-    for (let i = 0; i < 46; i++) {
-      const x = (i + (r % 2) / 2) * W / 46;
-      const k = Math.sin(x * 12.9 + r * 78) * 43758.5, q = k - Math.floor(k); if (q < .16) continue;
-      g.fillStyle = shirt[Math.floor(q * 97) % 7]; g.beginPath(); g.ellipse(x + 8, y + s * .95, s * .62, s * .75, 0, 0, 7); g.fill();
-      g.fillStyle = skin[Math.floor(q * 71) % 5]; g.beginPath(); g.arc(x + 8, y, s * .4, 0, 7); g.fill();
-    }
-  }
-  fill('#f7fbfb', 0, Y(1.7), W, Y(1.1) - Y(1.7)); fill('#dfeaec', 0, Y(1.1), W, H - Y(1.1));
-  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.wrapS = T.RepeatWrapping; t.repeat.x = 4; t.anisotropy = Math.min(4, max); return t;
-}
+  const lip = new T.MeshBasicMaterial({ color: '#8fb6c6', toneMapped: false }); for (const [w, x, z, r] of [[69, 31.5, -8, 0], [9.2, -3, -3.4, Math.PI / 2]]) { const m = new T.Mesh(new T.PlaneGeometry(w, .2), lip); m.position.set(x, .03, z); m.rotation.y = r; scene.add(m); }
+  // 水面。uR=輪の大きさ、uP=強さ、uK=荒れ方（0なら、しぶきが消えた時の小さな輪が1つだけ）
+  const su = { ...uni, uX: { value: 2 }, uR: { value: 0 }, uP: { value: 0 }, uK: { value: 0 }, uA: { value: 1 } };
+  const surfFS = COMMON + POOL + `uniform float uX,uR,uP,uK,uA;void main(){vec3 v=normalize(vP-cameraPosition);vec2 rel=vP.xz-vec2(uX,0.);float d=length(rel);
+float dist=length(vP-cameraPosition);vec3 n=ripple(vP.xz,.17/(1.+dist*.03)+uK*.35*uP*exp(-d*.5));float e=(d-uR)/(.035+uK*.35);float env=exp(-e*e)*uP+uK*uP*.8*smoothstep(uR,0.,d);float s=cos((d-uR)*mix(62.,15.,uK));n=normalize(n+vec3(rel.x,0.,rel.y)/max(d,.02)*s*env*(.55+.25*uK));
+float f=.02+.98*pow(1.-max(0.,dot(-v,n)),5.);vec3 r=reflect(v,n);r.y=abs(r.y);vec3 c=mix(pool(vP,refract(v,n,.752),0.),plate(vP,r,clamp(.6+dist*.06,0.,2.6)),f);
+c+=vec3(.75,.88,.95)*(1.-uK)*env*max(0.,s)*.8;
+float lace=texture2D(tWater,rel*.33+n.xz*.05).b+texture2D(tWater,rel*.9+7.).b*.7;float foam=uK*uP*smoothstep(uR*1.05+.1,uR*.2,d);foam=smoothstep(1.05-foam*1.15,1.35-foam*.9,lace+foam*.35);c=mix(c,vec3(.80,.90,.94),foam*.9);
+gl_FragColor=vec4(c,uA*mix(.42,1.,clamp(f*1.6+foam,0.,1.))+step(.99,uA));` + END + '}';
+  const surfVS = WAVE + 'void main(){vP=(modelMatrix*vec4(position,1.)).xyz;vP.y+=swell(vP.xz)*smoothstep(-1.5,.9,vP.z);gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);}';
+  const surf = new T.Mesh(new T.PlaneGeometry(69, 8.9, 260, 6).rotateX(-Math.PI / 2).translate(31.5, 0, -3.55), new T.ShaderMaterial({ uniforms: su, vertexShader: surfVS, fragmentShader: surfFS, depthWrite: false })); surf.renderOrder = -2; surf.frustumCulled = false; scene.add(surf);
+  // 水に沈んだ体の上に、同じ水の色を薄く重ねる（体の周りだけ）
+  const surfTop = new T.Mesh(new T.PlaneGeometry(4.4, 3, 44, 6).rotateX(-Math.PI / 2).translate(0, 0, -.6), new T.ShaderMaterial({ uniforms: { ...su, uA: { value: .98 } }, vertexShader: surfVS, fragmentShader: surfFS, transparent: true, depthWrite: false })); surfTop.renderOrder = 2; scene.add(surfTop);
+  // 手前の切り口から見る、水の中
+  const cutVS = WAVE + 'void main(){vP=(modelMatrix*vec4(position,1.)).xyz;vP.y+=swell(vec2(vP.x,.9))*step(-.02,vP.y);gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);}';
+  const cutFS = COMMON + POOL + 'uniform float uA;void main(){vec3 v=normalize(vP-cameraPosition);vec3 b=ripple(vP.xy*.5,.014);vec3 c=pool(vP,normalize(v+vec3(b.x,b.z,0.)),0.);float d=max(0.,-vP.y);float ray=texture2D(tWater,vec2(vP.x*.10+d*.03,uT*.012),2.5).b*texture2D(tWater,vec2(vP.x*.23+d*.06,.4-uT*.017),2.).b;c+=vec3(.30,.55,.62)*ray*exp(-d*.5)*.5;c*=mix(1.12,.62,smoothstep(0.,4.6,d));float m=exp(-d*70.);c=mix(c,vec3(.72,.88,.93),m*.75);gl_FragColor=vec4(c,uA+m*step(uA,.99));' + END + '}';
+  const cut = new T.Mesh(new T.PlaneGeometry(69, 6.5, 260, 1).translate(31.5, -3.25, .9), new T.ShaderMaterial({ uniforms: { ...uni, uA: { value: 1 } }, vertexShader: cutVS, fragmentShader: cutFS, depthWrite: false })); cut.renderOrder = -2; cut.frustumCulled = false; scene.add(cut);
+  const cutTop = new T.Mesh(new T.PlaneGeometry(4.4, 5, 44, 1).translate(0, -2.5, .9), new T.ShaderMaterial({ uniforms: { ...uni, uA: { value: .34 } }, vertexShader: cutVS, fragmentShader: cutFS, transparent: true, depthWrite: false })); cutTop.renderOrder = 3; scene.add(cutTop);
 
-// 断面が丸い手足。輪郭は [位置0-1, 太さ] の並び。suitより手前（位置が小さい側）は水着の色
-function limb(len, prof, base, suit = -1, suitCol = '#e2402b', flat = 1) {
-  const pts = [new T.Vector2(.0001, 0)]; for (const [k, r] of prof) pts.push(new T.Vector2(r, k * len)); pts.push(new T.Vector2(.0001, len));
-  const g = new T.LatheGeometry(pts, 10); g.scale(flat, 1, 1);
-  const a = col(base), b = col(suitCol), c = []; const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) { const k = p.getY(i) / len <= suit + 1e-4 ? b : a; c.push(k.r, k.g, k.b); }
-  g.setAttribute('color', new T.Float32BufferAttribute(c, 3)); return g;
-}
-const SKIN = '#d99a6c', HAIR = '#2b1d1a';
+  // しぶき：細かい粒、霧、破れる水の幕。動きはすべて描画側で計算する
+  const pu = { uTs: { value: -1 }, uV: { value: 1 }, uX: { value: 0 }, uS: { value: 1 }, uW: { value: .1 }, uD: { value: 2 }, tWater: { value: tWater } };
+  const points = (N, vsrc, fsrc, order) => { const dir = new Float32Array(N * 3), seed = new Float32Array(N); for (let i = 0; i < N; i++) { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()); dir.set([Math.cos(a) * r, Math.random(), Math.sin(a) * r], i * 3); seed[i] = Math.random(); }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(N * 3), 3)); g.setAttribute('dir', new T.BufferAttribute(dir, 3)); g.setAttribute('seed', new T.BufferAttribute(seed, 1));
+    const m = new T.Points(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: pu, vertexShader: 'attribute vec3 dir;attribute float seed;varying float vA,vS;uniform float uTs,uV,uX,uS,uW,uD;void main(){vS=seed;vec3 p;float z=0.;' + vsrc + 'vec4 q=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*q;gl_PointSize=vA>0.?max(1.3,uS*z/-q.z):0.;}', fragmentShader: 'varying float vA,vS;uniform sampler2D tWater;void main(){vec2 p=gl_PointCoord-.5;float d=dot(p,p)*4.;if(d>1.)discard;' + fsrc + END + '}' })); m.frustumCulled = false; m.renderOrder = order; m.visible = false; scene.add(m); return m; };
+  const drops = points(mobile ? 1500 : 3200, 'float t=uTs-seed*.09;float f=fract(seed*17.3);float h=.25+.75*pow(dir.y,.6);float out_=length(dir.xz);float v=uV*h*(1.12-.35*out_);vec2 o=dir.xz*(uW*.6+uV*(.07+.24*f*f)*t*(1.-.12*t));p=vec3(uX+o.x,v*t-4.905*t*t,o.y);z=.009+.030*pow(fract(seed*7.7),4.);vA=(t>0.&&p.y>-.03)?.9:0.;', 'gl_FragColor=vec4(mix(vec3(.70,.84,.91),vec3(.98,.99,1.),smoothstep(.8,.1,length(p-vec2(-.06,-.12))*2.)),vA*(1.-d)*(.75+.25*vS));', 5);
+  const mist = points(mobile ? 54 : 96, 'float t=uTs-seed*.06;float v=uV*(.2+.62*dir.y);p=vec3(uX+dir.x*(uW*.8+uV*.2*t),v*t-3.6*t*t+.05,dir.z*(uW*.8+uV*.2*t));z=(.16+.30*fract(seed*5.1))*(.35+uV*.13)*(1.+t*1.5);vA=(t>0.&&p.y>-.1)?.62*smoothstep(1.35,.15,t):0.;', 'vec2 g=gl_PointCoord;float n=texture2D(tWater,g*.5+vS*9.).r*.55+texture2D(tWater,g*1.3+vS*5.).g*.45+texture2D(tWater,g*3.1+vS*3.).r*.25;gl_FragColor=vec4(mix(vec3(.60,.76,.84),vec3(.96,.98,1.),smoothstep(.45,.8,n)),vA*pow(1.-d,1.4)*smoothstep(.42,.78,n));', 4);
+  const bubbles = points(mobile ? 320 : 700, 'float t=uTs-seed*.2;float r=fract(seed*13.7);float w=uW*(.4+.8*min(t,1.5));p=vec3(uX+dir.x*w+sin(t*6.+seed*40.)*.012,-uD*dir.y+(.12+r*.5)*max(t,0.),dir.z*w);z=.006+.022*r*r*r;vA=(t>0.&&p.y<-.02)?.8*smoothstep(3.6,1.,t):0.;', 'float rim=smoothstep(.25,.85,d);gl_FragColor=vec4(mix(vec3(.35,.68,.80),vec3(.93,.99,1.),max(rim,smoothstep(.2,.0,length(p-vec2(-.13,-.16))))),vA*(.35+.65*rim)*(1.-smoothstep(.85,1.,d)));', 1);
+  const cloud = points(mobile ? 26 : 44, 'float t=uTs-seed*.12;p=vec3(uX+dir.x*uW*(.6+t*.5),-uD*.62*dir.y*min(1.,t*4.)+.22*max(t,0.),dir.z*uW*.7);z=uW*(.55+.8*fract(seed*5.1))*(.7+t*.5);vA=(t>0.&&p.y<-.05)?.42*smoothstep(1.9,.2,t):0.;', 'float n=texture2D(tWater,gl_PointCoord*.4+vS*9.).b+texture2D(tWater,gl_PointCoord*1.1+vS*5.).b*.8;gl_FragColor=vec4(vec3(.70,.88,.93),vA*(1.-d)*smoothstep(.15,.9,n));', 1);
+  const sheet = new T.Mesh(new T.PlaneGeometry(1, 1, 72, 14), new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, uniforms: pu,
+    vertexShader: 'varying vec2 v;varying float vH;uniform float uTs,uV,uX,uW;void main(){v=uv;float a=uv.x*6.28318,u=uv.y,t=max(uTs,0.);float jag=.72+.16*sin(a*5.+1.)+.12*sin(a*11.+2.)+.1*sin(a*23.);float vy=uV*.62*jag*u;float y=max(-.02,vy*t-4.905*t*t*(.35+.65*u));float r=uW*(.75+.35*u)+uV*.17*t*(.35+u*.9);vH=y;vec4 q=viewMatrix*vec4(uX+cos(a)*r,y,sin(a)*r*.9,1.);gl_Position=projectionMatrix*q;}',
+    fragmentShader: 'varying vec2 v;varying float vH;uniform float uTs,uV;uniform sampler2D tWater;void main(){float n=texture2D(tWater,vec2(v.x*4.,v.y*.5-uTs*.35)).r*.7+texture2D(tWater,vec2(v.x*11.,v.y*1.1-uTs*.6)).g*.6+texture2D(tWater,vec2(v.x*23.,v.y*2.4)).r*.3-.25;float k=v.y*.75+uTs*1.15;float a=smoothstep(k*.8,k*.8+.35,n+.28)*smoothstep(.0,.05,vH+.03)*smoothstep(1.,.86,v.y);gl_FragColor=vec4(mix(vec3(.42,.66,.77),vec3(.93,.97,1.),smoothstep(.2,.9,n)),a*.5);' + END + '}' })); sheet.frustumCulled = false; sheet.renderOrder = 4; sheet.visible = false; scene.add(sheet);
+  const splashes = [drops, mist, cloud, sheet];
 
-function makeDiver() {
-  const root = new T.Group(), mat = new T.MeshLambertMaterial({ vertexColors: true }), parts = {};
-  const G = {
-    low: limb(LEN.low + .05, [[-.42, .06], [-.22, .125], [.05, .15], [.35, .138], [1, .112]], SKIN, 2, undefined, .72),
-    up: limb(LEN.up + .03, [[-.1, .1], [.1, .114], [.5, .14], [.82, .135], [.96, .085], [1.08, .05]], SKIN, .83, undefined, .74),
-    thigh: limb(LEN.thigh, [[-.1, .06], [0, .088], [.25, .09], [.6, .07], [.95, .052], [1.04, .03]], SKIN, .01),
-    shin: limb(LEN.shin, [[-.06, .035], [0, .05], [.25, .058], [.6, .042], [.95, .03], [1.03, .02]], SKIN),
-    foot: limb(LEN.foot, [[-.12, .02], [0, .034], [.45, .034], [.85, .026], [1, .012]], SKIN),
-    uarm: limb(LEN.uarm, [[-.12, .03], [0, .05], [.3, .044], [.95, .033], [1.04, .02]], SKIN),
-    farm: limb(LEN.farm, [[-.05, .02], [0, .034], [.25, .036], [.95, .022]], SKIN),
-  };
-  // 頭：髪とおだんごが、回っている時の向きの目印になる
-  const h = LEN.head, up = (geo, x, y, z) => at(x, y, z);
-  G.head = merge([
-    [new T.CylinderGeometry(.045, .05, .12, 8), SKIN, up(0, 0, .04, 0)],
-    [new T.SphereGeometry(.1, 12, 10).scale(.95, 1.15, .84), SKIN, up(0, .015, h * .72, 0)],
-    [new T.SphereGeometry(.108, 12, 8).scale(1, 1.1, .92), HAIR, up(0, -.022, h * .72 + .022, 0)],
-    [new T.SphereGeometry(.045, 8, 6), HAIR, up(0, -.09, h * .72 + .1, 0)],
-    [new T.SphereGeometry(.02, 6, 4), SKIN, up(0, .11, h * .68, 0)],
-  ]);
-  const add = (n, z) => { const m = new T.Mesh(G[n], mat); m.userData = { n, z }; root.add(m); (parts[n] ||= []).push(m); };
-  add('low', 0); add('up', 0); add('head', 0);
-  for (const s of [-1, 1]) { add('thigh', s * .078); add('shin', s * .07); add('foot', s * .065); add('uarm', s * .165); add('farm', s * .165); }
-  const palm = new T.BoxGeometry(.035, .15, .085).translate(0, .08, 0), pm = new T.MeshLambertMaterial({ color: SKIN });
-  const hands = [-1, 1].map(s => { const m = new T.Mesh(palm, pm); m.userData.s = s; root.add(m); return m; });
-  const V = new T.Vector3(), W = new T.Vector3(), Yax = new T.Vector3(0, 1, 0);
-  root.update = (sk, angle, x, y, join, overhead) => {
-    root.position.set(x, y, 0); root.rotation.z = -angle * Math.PI / 180;
-    const put = (m, a, za, b, zb) => { V.set(a[0], a[1], za); W.set(b[0], b[1], zb).sub(V).normalize(); m.position.copy(V); m.quaternion.setFromUnitVectors(Yax, W); };
-    // 手を合わせるまでは、腕が少し開いている
-    const open = overhead * (1 - join), wz = .165 * (1 - overhead) + overhead * .035 + open * .2;
-    for (const n in parts) for (const m of parts[n]) {
-      const z = m.userData.z, s = Math.sign(z), g = sk[n];
-      if (n === 'uarm') put(m, g.a, z, g.b, s * (.165 + wz) / 2);
-      else if (n === 'farm') put(m, g.a, s * (.165 + wz) / 2, g.b, s * wz);
-      else if (!z) { if (Math.abs(g.b[0] - g.a[0]) + Math.abs(g.b[1] - g.a[1]) > 0) { m.position.set(g.a[0], g.a[1], 0); m.quaternion.setFromAxisAngle(V.set(0, 0, 1), -Math.atan2(g.b[0] - g.a[0], g.b[1] - g.a[1])); } }
-      else put(m, g.a, z, g.b, z);
-    }
-    for (const m of hands) {
-      const s = m.userData.s, g = sk.hand; m.position.set(g.a[0], g.a[1], s * wz);
-      m.quaternion.setFromAxisAngle(V.set(0, 0, 1), -Math.atan2(g.b[0] - g.a[0], g.b[1] - g.a[1]) + join * overhead * 1.35 * s);
-      if (join > 0) { m.position.x += (g.b[0] - g.a[0]) * .7 * join; m.position.y += (g.b[1] - g.a[1]) * .7 * join; }
-    }
-  };
-  return root;
-}
-
-const POINT_FRAG = `varying float vA;uniform vec3 uC;void main(){vec2 p=gl_PointCoord-.5;float d=dot(p,p)*4.;if(d>1.)discard;gl_FragColor=vec4(mix(uC,vec3(1.),1.-d*.8),vA*(1.-d*d));\n#include <colorspace_fragment>\n}`;
-
-export function createScene(canvas, { mobile }) {
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
-  const scene = new T.Scene(); scene.background = col(SKY);
-  const cam = new T.PerspectiveCamera(50, 1, .3, 60);
-  scene.add(new T.HemisphereLight('#ffffff', '#8fc3da', 2.1)); const sun = new T.DirectionalLight('#fff3dc', 2.0); sun.position.set(4, 6, 7); scene.add(sun);
-
-  // 会場
-  const wall = new T.Mesh(new T.PlaneGeometry(104, 22), new T.MeshBasicMaterial({ map: hallTexture(renderer.capabilities.getMaxAnisotropy()) })); wall.position.set(0, 11, -17); scene.add(wall);
-  const W = '#f3f7f7', S = '#cfdde0', R = '#e2402b', B = '#2b89b5', solid = [];
-  solid.push(box(-4.6, -3.2, -.1, 14, -1.1, .1, '#e6eeef'), box(-4.61, -3.19, 0, 14, .1, .16, '#d5e2e5'));
-  for (const [y, x] of [[10, 0], [7.5, -1.5], [5, -1.1], [3, -1.8]]) {
-    solid.push(box(-5, x, y - .22, y, -1.1, 1, W), box(-5, x, y - .3, y - .22, -1, .9, S), box(-3, x + .01, y, y + .03, -.9, .8, B), box(x - .02, x + .02, y - .22, y + .03, -1.1, 1, R));
-    for (const z of [-1.05]) { solid.push(box(-5, x - .9, y + .95, y + 1, z - .025, z + .025, '#ffffff'), box(-5, x - .9, y + .5, y + .54, z - .02, z + .02, '#ffffff')); for (let px = -4.8; px <= x - .9; px += .95) solid.push(box(px - .02, px + .02, y, y + 1, z - .02, z + .02, '#ffffff')); }
-  }
-  solid.push(box(-52, -3, -.6, .12, -17, .9, '#dbe8ea'), box(-52, 52, -.6, .12, -17, -8, '#e6eff0'), box(-3.05, 52, -.02, .2, -8.05, -7.8, W), box(-3.2, -2.95, -.02, .2, -8, .9, W));
-  for (let x = -40; x < 45; x += 3) solid.push(box(x, x + 1.5, .12, .13, -8.7, -8.3, B));
-  scene.add(new T.Mesh(merge(solid), new T.MeshLambertMaterial({ vertexColors: true })));
-
-  // プールの中。手前は切り口になっていて、水の中が横から見える
-  const pg = new T.PlaneGeometry(110, 6.5, 1, 6), pc = []; for (let i = 0; i < pg.attributes.position.count; i++) { const k = (pg.attributes.position.getY(i) + 3.25) / 6.5, c = col('#063f7d').lerp(col('#2aa5d0'), k ** 1.4); pc.push(c.r, c.g, c.b); }
-  pg.setAttribute('color', new T.Float32BufferAttribute(pc, 3)); const pool = new T.Mesh(pg, new T.MeshBasicMaterial({ vertexColors: true })); pool.position.set(0, -3.27, -3); scene.add(pool);
-  const cut = new T.Mesh(new T.PlaneGeometry(110, 6.5), new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uT: { value: 0 } },
-    vertexShader: 'varying vec3 vP;void main(){vP=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);}',
-    fragmentShader: `varying vec3 vP;uniform float uT;void main(){float d=-vP.y;float r=sin((vP.x+d*.5)*2.3+uT*.5)*sin((vP.x-d*.35)*3.7-uT*.35);float ray=smoothstep(.1,1.,r)*exp(-d*.55)*.22;float edge=smoothstep(.05,.015,d);gl_FragColor=vec4(mix(vec3(.02,.33,.62),vec3(.85,.98,1.),clamp(ray*2.+edge,0.,1.)),.3+ray+edge*.65);\n#include <colorspace_fragment>\n}` }));
-  cut.position.set(0, -3.25, .9); cut.renderOrder = 3; scene.add(cut);
-  const surf = new T.Mesh(new T.PlaneGeometry(110, 8.9).rotateX(-Math.PI / 2), new T.ShaderMaterial({ transparent: true, depthWrite: false,
-    uniforms: { uT: { value: 0 }, uX: { value: 2 }, uR: { value: 0 }, uP: { value: 0 }, uK: { value: 1 } },
-    vertexShader: 'varying vec3 vP;void main(){vP=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);}',
-    // uR=輪の大きさ、uP=濃さ、uK=輪の数（1つなら、しぶきが消えた時）
-    fragmentShader: `varying vec3 vP;uniform float uT,uX,uR,uP,uK;void main(){vec2 p=vP.xz;float w=sin(p.x*1.7+uT*.8+sin(p.y*2.1))*sin(p.y*3.3-uT*.6+sin(p.x*1.1));float g=smoothstep(.55,.95,w);float far=clamp((.9-p.y)/8.9,0.,1.);vec3 c=mix(vec3(.04,.42,.68),vec3(.42,.78,.88),far*.85+.1);c=mix(c,vec3(.93,.99,1.),g*.4);float d=length(p-vec2(uX,0.));float ring=0.;for(int i=0;i<4;i++){if(float(i)>=uK)break;float q=uR*(1.-float(i)*.26);float wd=.03+.02*uK;ring+=smoothstep(wd,0.,abs(d-q));}float foam=uK>1.5?smoothstep(uR*.8,0.,d)*(.6+.4*w):0.;c=mix(c,vec3(1.),clamp((ring+foam)*uP,0.,1.));gl_FragColor=vec4(c,.8+.2*clamp(ring*uP,0.,1.));\n#include <colorspace_fragment>\n}` }));
-  surf.position.set(0, 0, -3.55); surf.renderOrder = 2; scene.add(surf);
-
-  // しぶきと泡。粒の動きはすべて描画側で計算する
-  const N = mobile ? 260 : 520, dir = new Float32Array(N * 3), seed = new Float32Array(N), start = new Float32Array(N * 3);
-  for (let i = 0; i < N; i++) { const a = Math.random() * 6.283, r = .25 + Math.random() * .75, u = Math.random(); dir.set([Math.cos(a) * r, .3 + .7 * Math.sqrt(1 - u * u * .92), Math.sin(a) * r * .6], i * 3); seed[i] = Math.random(); }
-  const mk = (vs, c, order) => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(start, 3)); g.setAttribute('dir', new T.BufferAttribute(dir, 3)); g.setAttribute('seed', new T.BufferAttribute(seed, 1));
-    const m = new T.Points(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uT: { value: -1 }, uV: { value: 1 }, uX: { value: 0 }, uS: { value: 1 }, uW: { value: .1 }, uD: { value: 2 }, uC: { value: col(c) } }, vertexShader: vs, fragmentShader: POINT_FRAG })); m.frustumCulled = false; m.renderOrder = order; scene.add(m); return m; };
-  const drops = mk(`attribute vec3 dir;attribute float seed;varying float vA;uniform float uT,uV,uX,uS,uW;void main(){float t=uT-seed*.05;float v=uV*(.35+.65*seed);vec3 p=vec3(uX+dir.x*(uW+v*.34*t),dir.y*v*t-4.905*t*t,dir.z*(uW+v*.34*t));vA=(t>0.&&p.y>-.05)?.92:0.;vec4 q=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*q;gl_PointSize=vA>0.?uS*(.05+.16*fract(seed*7.3)*(.4+uV*.12))/-q.z:0.;}`, '#cdeaf5', 4);
-  const bubbles = mk(`attribute vec3 dir;attribute float seed;varying float vA;uniform float uT,uX,uS,uW,uD;void main(){float t=uT-seed*.25;float r=fract(seed*13.7);vec3 p=vec3(uX+dir.x*uW*(.5+t)+sin(t*5.+seed*40.)*.03,-uD*seed+(.25+r*.6)*max(t,0.),dir.z*uW);vA=(t>0.&&p.y<-.03)?.75*smoothstep(3.4,1.6,t):0.;vec4 q=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*q;gl_PointSize=vA>0.?uS*(.018+.05*r*r)/-q.z:0.;}`, '#a9e2f2', 1);
-
-  const diver = makeDiver(); scene.add(diver);
+  scene.add(diver);
   let ratio = Math.min(devicePixelRatio || 1, mobile ? 1.5 : 2), w = 0, h = 0;
-  const size = () => { w = innerWidth; h = innerHeight; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); const s = h * ratio / (2 * Math.tan(cam.fov * Math.PI / 360)); drops.material.uniforms.uS.value = bubbles.material.uniforms.uS.value = s; };
+  const size = () => { w = innerWidth; h = innerHeight; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); pu.uS.value = h * ratio / (2 * Math.tan(cam.fov * Math.PI / 360)); };
   size(); addEventListener('resize', size);
 
-  const eye = new T.Vector3(), look = new T.Vector3(), eyeTo = new T.Vector3(), lookTo = new T.Vector3(); let first = true, slow = 0, frames = 0;
+  const eye = new T.Vector3(), look = new T.Vector3(), eyeTo = new T.Vector3(), lookTo = new T.Vector3(); let first = true, slow = 0, frames = 0, camY = 0, res = null, gap = 1, wet = 0, shadows = true;
   return {
     renderer, cam,
     // 重い端末では、自動で細かさを下げる
-    measure(dt) { if (dt > .25) return; frames++; if (dt > .024) slow++; if (frames >= 60) { if (slow > 25 && ratio > 1) { ratio = Math.max(1, ratio * .8); size(); } frames = slow = 0; } },
-    entry(x, res) {
-      const u = surf.material.uniforms; u.uX.value = x; u.uK.value = res.clean ? 1 : res.cm < 100 ? 3 : 4; this.res = res;
-      const d = drops.material.uniforms; d.uX.value = x; d.uV.value = res.clean ? 0 : Math.sqrt(2 * 9.81 * res.cm / 100); d.uW.value = .12 + Math.min(1, res.cm / 250) * .5;
-      const b = bubbles.material.uniforms; b.uX.value = x + .1; b.uW.value = res.clean ? .09 : .2 + res.cm / 500; b.uD.value = res.clean ? 2.5 : 1.3;
+    measure(dt) { if (dt > .25) return; frames++; if (dt > .024) slow++; if (frames >= 60) { if (slow > 25) { if (ratio > 1) ratio = Math.max(1, ratio * .8); else if (mobile) { ratio = .75; key.castShadow = shadows = false; } size(); } frames = slow = 0; } },
+    entry(x, r) {
+      res = r; const big = clamp(r.cm / 250, .08, 1); su.uX.value = x; su.uK.value = r.clean ? 0 : Math.min(1, .35 + big); pu.uX.value = x;
+      pu.uV.value = r.clean ? 0 : Math.sqrt(2 * 9.81 * r.cm / 100); pu.uW.value = r.clean ? .1 : .16 + big * .42; pu.uD.value = r.clean ? 2.4 : 1.1 + big * .5;
     },
     // since=水に入ってからの時間（なければnull）
     draw(dt, time, d, mode, since) {
-      const over = clamp((d.pose.arm - 100) / 70, 0, 1); diver.update(d.sk, d.angle, d.x, d.y, d.join, over);
+      if (d.phase === 'ready') wet = 0; else if (d.phase === 'water') wet = 1;
+      diver.update(d.sk, d.pose, d.angle, d.x, d.y, d.join, wet);
+      key.target.position.set(d.x, d.y, 0); key.position.copy(key.target.position).add(sun);
       const wide = clamp((cam.aspect - .8) / .8, 0, 1);
       if (mode === 'title') { eyeTo.set(3.2 - wide * 1.2, 8.6 - wide, 16); lookTo.set(1.1 - wide * 1.1, 7.6 - wide * 1.6, 0); }
       else {
         const near = Math.sqrt((d.y - 1.6) ** 2 + .3), k = clamp((d.y - .5) / 5, 0, 1); // 水に近づくと、水の上と下が半分ずつ見える位置で止まる
         const y = since === null ? (d.y + 1.6 + near) / 2 : 1.45 - Math.min(1, since) * .5, cx = Math.max(.4, d.x * .9 + .15);
-        eyeTo.set(cx + .5, y + .1, 6.6); lookTo.set(cx, y - .25 - 1.15 * (1 - k), 0);
+        eyeTo.set(cx + .5, y + .1, 5.7); lookTo.set(cx, y - .25 - 1.15 * (1 - k), 0);
       }
-      if (first) { eye.copy(eyeTo); look.copy(lookTo); first = false; }
-      else if (mode === 'title' || d.phase === 'ready') { const k = 1 - Math.exp(-dt * 3.2); eye.lerp(eyeTo, k); look.lerp(lookTo, k); this.gap = 1; }
-      else { const k = 1 - Math.exp(-dt * 9 / Math.max(.02, this.gap)); this.gap = Math.max(0, this.gap - dt * 1.4); if (this.gap <= .02) { eye.copy(eyeTo); look.copy(lookTo); } else { eye.lerp(eyeTo, k); look.lerp(lookTo, k); } }
-      cam.position.copy(eye); cam.lookAt(look);
-      surf.material.uniforms.uT.value = cut.material.uniforms.uT.value = time;
-      const u = surf.material.uniforms;
-      if (since === null) { u.uP.value = 0; drops.visible = bubbles.visible = false; }
-      else { const c = this.res.clean; u.uR.value = c ? .1 + .42 * (1 - Math.exp(-since * 1.6)) : .2 + since * 1.1; u.uP.value = clamp((c ? 2.4 - since : 3 - since) / 1.2, 0, 1); drops.visible = !c && since < 2.4; bubbles.visible = since < 3.7; drops.material.uniforms.uT.value = since; bubbles.material.uniforms.uT.value = since; }
+      if (first) { eye.copy(eyeTo); look.copy(lookTo); camY = eye.y; first = false; }
+      else if (mode === 'title' || d.phase === 'ready') { const k = 1 - Math.exp(-dt * 3.2); eye.lerp(eyeTo, k); look.lerp(lookTo, k); gap = 1; }
+      else { const k = 1 - Math.exp(-dt * 9 / Math.max(.02, gap)); gap = Math.max(0, gap - dt * 1.4); if (gap <= .02) { eye.copy(eyeTo); look.copy(lookTo); } else { eye.lerp(eyeTo, k); look.lerp(lookTo, k); } }
+      uBlur.value += (clamp(Math.abs(eye.y - camY) / Math.max(dt, .008) * .0011 / 4, 0, .0022) - uBlur.value) * .5; camY = eye.y; uSoft.value = mode === 'title' ? 0 : .7;
+      cam.position.copy(eye); cam.lookAt(look); uni.uT.value = time; surfTop.position.x = cutTop.position.x = d.x;
+      surfTop.visible = cutTop.visible = d.y < 1.3; shade.visible = d.y > 9; key.castShadow = shadows && (mode !== 'title' || !mobile);
+      if (since === null) { su.uP.value = 0; for (const s of splashes) s.visible = false; bubbles.visible = false; }
+      else { const c = res.clean; su.uR.value = c ? .09 + .5 * (1 - Math.exp(-since * 1.5)) : pu.uW.value + since * .95; su.uP.value = clamp((c ? 2.6 - since : 3.4 - since) / (c ? 1.6 : 2.4), 0, 1); for (const s of splashes) s.visible = !c && since < 2.2; bubbles.visible = since < 3.8; pu.uTs.value = since; }
       renderer.render(scene, cam);
     },
     // 途中で引っかからないように、すべてを1度描いておく
-    warm(d) { drops.visible = bubbles.visible = true; diver.update(d.sk, 0, d.x, d.y, 0, 0); renderer.compile(scene, cam); renderer.render(scene, cam); drops.visible = bubbles.visible = false; },
+    warm(d) { const all = [...splashes, bubbles, surfTop, cutTop]; for (const s of all) s.visible = true; diver.update(d.sk, d.pose, 0, d.x, d.y, 0, 0); cam.position.set(1, 1.5, 7); cam.lookAt(1, 0, 0); renderer.compile(scene, cam); renderer.render(scene, cam);
+      // いちばん重い場面を何度か描いて速さを測り、遅い端末では最初から軽くする
+      if (mobile) { const gl = renderer.getContext(), px = new Uint8Array(4), wait = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); wait(); const t = performance.now(); for (let i = 0; i < 6; i++) { renderer.render(scene, cam); wait(); } const ms = (performance.now() - t) / 6; if (ms > 10) ratio = Math.min(ratio, 1); if (ms > 20) { ratio = Math.min(ratio, .8); shadows = false; } size(); }
+      for (const s of all) s.visible = false; },
     cut() { first = true; },
   };
 }
-export { turn };
