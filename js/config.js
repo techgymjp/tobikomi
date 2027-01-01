@@ -37,4 +37,22 @@ export const C = {
 
   // 演出
   cheerDelay: 0.5,     // しぶきが消えてから歓声までの時間（画面の時間）
+
+  // 逆立ち
+  armJumpMin: 0.03, armJumpMax: 0.12,    // 腕で押して上がる高さ
+  armPush: 0.34,       // 倒れながら押す時間
+  armLean: 14,         // 手が離れた時の傾き
+  armSway: 5,          // 揺れの大きさ（度）。画面を下へ引いたまま待つと収まる
 };
+
+// 技。code=競技の番号、dd=10mの難しさ（World Aquatics 競技規則 2026年2月版 付則の表）、turn=回る角度、spin=伸びた時の回る速さ（度/秒）
+// face=-1は後ろ向きに立つ。straight=丸まらない。arm=逆立ちから
+export const DIVES = [
+  { id: 1, code: '101A', dd: 1.6, turn: 180, spin: 96.5, face: 1, straight: true },
+  { id: 2, code: '103C', dd: 1.5, turn: 540, spin: C.spin, face: 1 },
+  { id: 3, code: '105C', dd: 2.1, turn: 900, spin: 214, face: 1 },
+  { id: 4, code: '205C', dd: 2.7, turn: 900, spin: 214, face: -1 },
+  { id: 5, code: '107C', dd: 2.7, turn: 1260, spin: 284, face: 1 },
+  { id: 6, code: '614C', dd: 2.1, turn: 900, spin: 200, face: 1, arm: true },
+  { id: 7, code: '103C', dd: 1.5, turn: 540, spin: C.spin, face: 1, pair: true },
+];

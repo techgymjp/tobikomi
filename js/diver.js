@@ -10,23 +10,29 @@ s=uD[b.y];float k=dot(q,s)<0.?-aW.y:aW.y;gQ+=s*k;gT+=uD[b.y+1]*k;s=uD[b.z];k=dot
 vec3 rot(vec3 v){return v+2.*cross(gQ.xyz,cross(gQ.xyz,v)+gQ.w*v);}
 vec3 pos(vec3 v){return rot(v)+2.*(gQ.w*gT.xyz-gT.w*gQ.xyz+cross(gQ.xyz,gT.xyz));}`;
 
-export async function loadDiver(url, get, tex) {
-  const [m, bin] = await Promise.all([get(url + 'diver.json', 'json'), get(url + 'diver.bin', 'arrayBuffer')]);
+// 1人分のデータを読む。who=a〜d
+export async function loadDiver(url, who, get, image, tex) {
+  const t = who === 'a' ? '' : '-' + who, [m, bin, iSkin, iBody] = await Promise.all([get(`${url}diver${t}.json`, 'json'), get(`${url}diver${t}.bin`, 'arrayBuffer'), image(`skin${t}.jpg`), image(`body${t}.jpg`)]);
   const at = (k, A) => new A(bin, m.sections[k][0], m.sections[k][1] / A.BYTES_PER_ELEMENT), g = new T.BufferGeometry();
   const q = at('position', Uint16Array), p = new Float32Array(q.length); for (let i = 0; i < q.length; i++) p[i] = q[i] / 65535 * m.size + m.lo[i % 3];
   const c8 = at('color', Uint8Array), c = new Float32Array(c8.length); for (let i = 0; i < c.length; i++) c[i] = i % 4 === 3 ? c8[i] / 255 : (c8[i] / 255) ** 2.2;
   g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setAttribute('normal', new T.BufferAttribute(at('normal', Int8Array), 3, true)); g.setAttribute('color', new T.BufferAttribute(c, 4));
   g.setAttribute('uv', new T.BufferAttribute(at('uv', Uint16Array), 2, true)); g.setAttribute('aBone', new T.BufferAttribute(at('bone', Uint8Array), 4)); g.setAttribute('aW', new T.BufferAttribute(at('weight', Uint8Array), 4, true)); g.setIndex(new T.BufferAttribute(at('index', Uint16Array), 1));
+  return { m, g, skin: tex(iSkin, true, T.RepeatWrapping), body: tex(iBody, false, T.RepeatWrapping) };
+}
+// 読んだデータから、動かせる1体を作る。二人同時の時は2体作る
+export function makeDiver({ m, g, skin, body }, water) {
+  const tex = { skin, body, water };
 
-  const data = Array.from({ length: 48 }, () => new T.Vector4()), uD = { value: data }, uWet = { value: 0 };
+  const data = Array.from({ length: 48 }, () => new T.Vector4()), uD = { value: data }, uWet = { value: 0 }, uEye = { value: new T.Vector4(0, 0, 0, 0) };
   const mat = new T.MeshStandardMaterial({ vertexColors: true, map: tex.skin, bumpMap: tex.body, bumpScale: .55, roughnessMap: tex.body, roughness: 1, metalness: 0 });
   const uT = { value: 0 }, tWater = { value: tex.water };
   mat.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { uD, uWet, uT, tWater });
+    Object.assign(s.uniforms, { uD, uWet, uT, tWater, uEye });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + SKIN_V + 'varying vec3 vW3;').replace('#include <beginnormal_vertex>', 'bones();vec3 objectNormal=rot(normal);').replace('#include <begin_vertex>', 'vec3 transformed=pos(position);vHair=color.a;vW3=(modelMatrix*vec4(transformed,1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHair;varying vec3 vW3;uniform float uWet,uT;uniform sampler2D tWater;float gSkin,gAO,gSub;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHair;varying vec3 vW3;uniform float uWet,uT;uniform vec4 uEye;uniform sampler2D tWater;float gSkin,gAO,gSub;')
       // aHair=1の所（目とおだんご）は、画像でなく点の色を使う
-      .replace('#include <map_fragment>', 'vec4 sk=texture2D(map,vMapUv);diffuseColor.rgb=mix(sk.rgb,vColor.rgb,step(.5,vHair));gSkin=smoothstep(.33,.46,diffuseColor.r)*step(vHair,.5);').replace('#include <color_fragment>', '')
+      .replace('#include <map_fragment>', 'if(distance(vW3,uEye.xyz)<uEye.w)discard;vec4 sk=texture2D(map,vMapUv);diffuseColor.rgb=mix(sk.rgb,vColor.rgb,step(.5,vHair));gSkin=vColor.r*step(vHair,.5);').replace('#include <color_fragment>', '')
       .replace('#include <roughnessmap_fragment>', `vec4 tr=texture2D(roughnessMap,vRoughnessMapUv);gAO=mix(tr.b,1.,step(.5,vHair));gSub=smoothstep(.02,-.05,vW3.y);
 float wetN=texture2D(tWater,vMapUv*3.).r;float roughnessFactor=mix(mix(tr.g,.25,step(.5,vHair)),mix(.14,.32,wetN),uWet*.8);diffuseColor.rgb*=mix(1.,.86,uWet)*mix(vec3(1.),vec3(.95,.72,.66)+vec3(.05,.28,.34)*gAO,gSkin)*(.45+.55*gAO);`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
@@ -45,7 +51,7 @@ if(gSub>0.){vec2 q=vW3.xz+vW3.y*vec2(.35,.5);float ca=min(texture2D(tWater,q*.42
   // 水面に映る姿。上下を返して描き、水面を通して見える所だけを、角度に応じた濃さで重ねる
   const mirror = new T.Mesh(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.BackSide, uniforms: { uD, uT, tWater, map: { value: tex.skin } },
     vertexShader: SKIN_V + 'attribute vec4 color;uniform float uT;varying vec3 vP,vN,vC;varying vec2 vU;void main(){bones();vec4 w=modelMatrix*vec4(pos(position),1.);vN=mat3(modelMatrix)*rot(normal);vHair=color.a;vC=color.rgb;vU=uv;w.x+=(sin(w.y*9.+uT*3.1)*.022+sin(w.y*23.-uT*4.3)*.010)*clamp(w.y*.8+.2,0.,1.);w.y=-w.y;vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}',
-    fragmentShader: 'varying vec3 vP,vN,vC;varying vec2 vU;varying float vHair;uniform sampler2D map,tWater;uniform float uT;void main(){if(vP.y>0.)discard;vec3 c=cameraPosition;vec3 p=mix(c,vP,c.y/(c.y-vP.y));if(p.z>.88||p.z<-8.||p.x<-3.)discard;vec3 v=normalize(p-c);vec2 s=texture2D(tWater,p.xz*.41+vec2(-uT*.03,uT*.021)).rg-.5;float f=.03+.97*pow(1.-clamp(-v.y+s.y*.35,0.,1.),5.);vec3 k=mix(texture2D(map,vU).rgb,vC,step(.5,vHair))*(.45+.5*max(0.,normalize(vN).y)+.25*max(0.,normalize(vN).z));gl_FragColor=vec4(k,clamp(f*1.5,0.,.85)*smoothstep(-.55,.2,s.x+.35));\n#include <colorspace_fragment>\n}' }));
+    fragmentShader: 'varying vec3 vP,vN,vC;varying vec2 vU;varying float vHair;uniform sampler2D map,tWater;uniform float uT;void main(){if(vP.y>0.)discard;vec3 c=cameraPosition;vec3 p=mix(c,vP,c.y/(c.y-vP.y));if((p.z>.88&&c.z>2.)||p.z<-8.||p.x<-3.)discard;vec3 v=normalize(p-c);vec2 s=texture2D(tWater,p.xz*.41+vec2(-uT*.03,uT*.021)).rg-.5;float f=.03+.97*pow(1.-clamp(-v.y+s.y*.35,0.,1.),5.);vec3 k=mix(texture2D(map,vU).rgb,vC,step(.5,vHair))*(.45+.5*max(0.,normalize(vN).y)+.25*max(0.,normalize(vN).z));gl_FragColor=vec4(k,clamp(f*1.5,0.,.85)*smoothstep(-.55,.2,s.x+.35));\n#include <colorspace_fragment>\n}' }));
   mirror.frustumCulled = false; mirror.renderOrder = 2.5; mesh.mirror = mirror;
 
   // 骨を置く
@@ -58,8 +64,8 @@ if(gSub>0.){vec2 q=vW3.xz+vW3.y*vec2(.35,.5);float ca=min(texture2D(tWater,q*.42
   // 体の軸の傾きaを土台に、骨を目標の向きへ最短で回す
   const aim = (b, a, dx, dy, z) => { lean(q1, a); const s = clamp(z, -.95, .95), c = Math.sqrt(1 - s * s), l = Math.hypot(dx, dy) || 1; v1.set(dx / l * c, dy / l * c, s).applyQuaternion(q2.copy(q1).invert()); rot[id[b]].setFromUnitVectors(d0[b][0], v1).premultiply(q1); };
   const swing = ([x, y], a) => { const c = Math.cos(a * R), s = Math.sin(a * R); return [x * c - y * s, x * s + y * c]; };
-  mesh.update = (sk, pose, angle, x, y, join, wet, time = 0, calm = 0) => {
-    mesh.position.set(x, y, 0); mesh.rotation.z = -angle * R; const sway = (Math.sin(time * .9) * .35 + Math.sin(time * 1.63 + 1) * .2) * calm * R; mesh.rotation.z -= sway; mesh.position.x += sway * .95; mirror.position.copy(mesh.position); mirror.rotation.z = mesh.rotation.z; uT.value = time; const breath = Math.sin(time * 1.7) * calm; uWet.value = wet;
+  mesh.update = (sk, pose, angle, x, y, join, wet, time = 0, calm = 0, { face = 1, palm = 0, z = 0 } = {}) => {
+    mesh.position.set(x, y, z); mesh.rotation.set(0, face < 0 ? Math.PI : 0, -angle * R * face); const sway = (Math.sin(time * .9) * .35 + Math.sin(time * 1.63 + 1) * .2) * calm * R; mesh.rotation.z -= sway; mesh.position.x += sway * .95 * face; mirror.position.copy(mesh.position); mirror.rotation.copy(mesh.rotation); uT.value = time; const breath = Math.sin(time * 1.7) * calm; uWet.value = wet;
     const c = pose.curl, over = clamp((pose.arm - 95) / 80, 0, 1) * clamp((pose.elbow + 70) / 50, 0, 1), tk = clamp((pose.knee - 20) / 110, 0, 1);
     const pv = -pose.hip * .16; lean(rot[id.pelvis], pv + c * .1); v1.set(P[0].x - hipX, P[0].y - hipY, 0).applyQuaternion(rot[0]); at3[0].set(sk.thigh.a[0], sk.thigh.a[1], 0).add(v1);
     lean(rot[id.spine_01], c * .3 + pv * .6); put('spine_01', 'pelvis'); lean(rot[id.spine_02], c * .65 + pv * .2); put('spine_02', 'spine_01'); lean(rot[id.spine_03], c - breath * .8); put('spine_03', 'spine_02');
@@ -75,6 +81,7 @@ if(gSub>0.){vec2 q=vW3.xz+vW3.y*vec2(.35,.5);float ca=min(texture2D(tWater,q*.42
       aim('lowerarm' + s, c, ...dir('farm'), side('lowerarm', wrist)); put('hand' + s, 'lowerarm' + s);
       aim('hand' + s, c, ...dir('hand'), over * open * .15 * g - e * .5 * g);
       if (join * over > 0) { q1.setFromAxisAngle(X, -g * 82 * R * join * over); rot[id['hand' + s]].premultiply(q1); }   // 手首を返し、手のひらを水面へ平らに向ける
+      if (palm > 0) { q1.setFromAxisAngle(Z, 84 * R * palm); rot[id['hand' + s]].premultiply(q1); }      // 逆立ち：手のひらを台に付け、指を水の側へ向ける
       put('fing' + s, 'hand' + s); q1.setFromAxisAngle(Z, (1 - over) * (16 + tk * 26) * R); rot[id['fing' + s]].copy(rot[id['hand' + s]]).multiply(q1);   // 力を抜いた指、すねをつかむ指
       const kz = .062 + tk * .045, az = .05 + tk * .03;
       put('thigh' + s, 'pelvis'); aim('thigh' + s, pv, ...dir('thigh'), side('thigh', kz)); put('calf' + s, 'thigh' + s); aim('calf' + s, 0, ...dir('shin'), side('calf', az)); put('foot' + s, 'calf' + s);
@@ -82,5 +89,9 @@ if(gSub>0.){vec2 q=vW3.xz+vW3.y*vec2(.35,.5);float ca=min(texture2D(tWater,q*.42
     }
     for (let i = 0; i < P.length; i++) { const q = rot[i], t = v2.copy(P[i]).applyQuaternion(q).negate().add(at3[i]); data[i * 2].set(q.x, q.y, q.z, q.w); data[i * 2 + 1].set(.5 * (t.x * q.w + t.y * q.z - t.z * q.y), .5 * (-t.x * q.z + t.y * q.w + t.z * q.x), .5 * (t.x * q.y - t.y * q.x + t.z * q.w), -.5 * (t.x * q.x + t.y * q.y + t.z * q.z)); }
   };
+  // 本人の目の位置と、顔の向き・頭の上の向き
+  const eye = V(m.tips.eye || [.1, 1.54, 0]).sub(P[id.head]);
+  mesh.look = (pos, fwd, up) => { mesh.updateMatrixWorld(); const q = rot[id.head]; pos.copy(eye).applyQuaternion(q).add(at3[id.head]).applyMatrix4(mesh.matrixWorld); fwd.set(1, 0, 0).applyQuaternion(q).transformDirection(mesh.matrixWorld); up.set(0, 1, 0).applyQuaternion(q).transformDirection(mesh.matrixWorld); };
+  mesh.hide = r => { if (r) { mesh.look(v1, v2, mesh.up_ ??= new T.Vector3()); uEye.value.set(v1.x, v1.y, v1.z, r); } else uEye.value.w = 0; };
   return mesh;
 }

@@ -1,16 +1,26 @@
 """選手を作り、data/diver.bin と data/diver.json に書き出す"""
 import sys, json; sys.path.insert(0, sys.path[0])
 from human import *
-out, data = sys.argv[1], sys.argv[2]   # 途中のファイルの置き場と、data/
-M = 'macrodetails/'
-v, J = shape({M + 'caucasian-female-young': .45, M + 'asian-female-young': .55, M + 'universal-female-young-averagemuscle-averageweight': .25, M + 'universal-female-young-maxmuscle-averageweight': .6, M + 'universal-female-young-averagemuscle-minweight': .15,
-  M + 'proportions/female-young-averagemuscle-averageweight-idealproportions': .5}, 1.65)
+out, data, who = sys.argv[1], sys.argv[2], (sys.argv + ['a'])[3]   # 途中のファイルの置き場、data/、選手（a〜d）
+M = 'macrodetails/'; U = M + 'universal-'
+# 架空の選手4人。体の混ぜ方、身長、水着の形と色、肌と髪の色
+WHO = dict(
+  a=({M + 'caucasian-female-young': .45, M + 'asian-female-young': .55, U + 'female-young-averagemuscle-averageweight': .25, U + 'female-young-maxmuscle-averageweight': .6, U + 'female-young-averagemuscle-minweight': .15, M + 'proportions/female-young-averagemuscle-averageweight-idealproportions': .5}, 1.65, 0, ('#101d3c', '#8e1119', '#d9d9d6'), (1, 1, 1), ('#0b0706', '#3b2519')),
+  b=({M + 'asian-male-young': .8, M + 'caucasian-male-young': .2, U + 'male-young-averagemuscle-averageweight': .35, U + 'male-young-maxmuscle-averageweight': .65}, 1.72, 1, ('#0c4a48', '#0a2b33', '#e0b13a'), (.90, .86, .80), ('#080606', '#2a1d16')),
+  c=({M + 'african-female-young': .9, M + 'caucasian-female-young': .1, U + 'female-young-averagemuscle-averageweight': .3, U + 'female-young-maxmuscle-averageweight': .3, U + 'female-young-maxmuscle-maxweight': .4}, 1.69, 0, ('#5a1747', '#d08a1e', '#f0e6d8'), (.36, .27, .22), ('#050404', '#1a1210')),
+  d=({M + 'caucasian-male-old': .55, M + 'caucasian-male-young': .45, U + 'male-old-averagemuscle-averageweight': .4, U + 'male-young-averagemuscle-minweight': .3, U + 'male-young-maxmuscle-averageweight': .3}, 1.75, 1, ('#7d1518', '#3a0c10', '#e4e0d6'), (1.06, .96, .92), ('#3c3a38', '#a8a49e')))
+MIX, TALL, MAN, SUIT, TONE, HAIR = WHO[who]; tail = '' if who == 'a' else '-' + who
+v, J = shape(MIX, TALL)
+# 脚の長さをそろえる。台の上でも空中でも、同じ計算で動かせる
+L_ = sum(np.linalg.norm(J[a] - J[b]) for a, b in (('l-upper-leg', 'l-knee'), ('l-knee', 'l-ankle'))); k_ = .788 / L_ if who != 'a' else 1
+v = v * k_; J = {a: b * k_ for a, b in J.items()}; print(who, '身長', round(float(v[:13380, 1].max()), 3), '脚', L_)
 P = pivots(J); u = vuv(); T = tris('body'); n = len(v)
 hw = W0[:, 5] + W0[:, 4] * .0
 e, deg = adjacency(n, T)
 # 水着の下は布らしく、なめらかにする
 crotch = J['l-upper-leg'][1] - .075; torso = W0[:, 0:4].sum(1) + .5 * (W0[:, 6] + W0[:, 15])
 fab = np.clip(torso * 1.4 - .3, 0, 1) * np.clip((v[:, 1] - crotch + .02) / .03, 0, 1) * np.clip((J['neck'][1] - .06 - v[:, 1]) / .05, 0, 1)
+if MAN: fab *= np.clip((crotch + .19 - v[:, 1]) / .02, 0, 1)
 v2 = smooth(v, fab, e, deg, 14); nn = normals(v2, T); v2 += nn * (fab * .0035)[:, None]
 # 髪
 hm = smooth(hairmask(v2, J, hw, None), np.ones(n), e, deg, 3); hm[W0[:, 5] < .3] = 0
@@ -54,15 +64,17 @@ for s in 'lr':
     k = J[f'{s}-eye']; d = p - (k + [0, .0225, 0]); az = np.abs(p[:, 2]) - abs(k[2]); arch = d[:, 1] - .004 + 9 * (az - .006) ** 2 + .05 * az; side = (np.sign(p[:, 2]) == np.sign(k[2])) & (p[:, 0] > k[0]) & (HW > .5)
     hairs = noise(np.stack([d[:, 1] * 900 - az * 700, az * 130, p[:, 0] * 0], 1), 1, 1); mix(side * np.exp(-(arch / .0043) ** 2) * (az > -.019) * (az < .024) * S01(.25, .6, hairs), '#20130e', .95)
     d = p - k; r = np.sqrt((d[:, 1] / .60) ** 2 + d[:, 2] ** 2); mix(np.exp(-((r - .0133) / .0021) ** 2) * (d[:, 0] > .004), '#23130f', .9); mix(np.exp(-((r - .019) / .005) ** 2) * (d[:, 0] > .004) * (d[:, 1] > 0), '#a8674f', .35)
+C *= np.array(TONE)   # 肌の色
 # 髪：おだんごへ向かって、ぬれた髪の筋が流れる
-head = v[:13380][hw[:13380] > .8]; htop, hback = head[:, 1].max(), head[:, 0].min(); knot = np.array([hback + .01, htop - .03, 0]); ax = np.array([.8, -.6, 0]); ax /= np.linalg.norm(ax); e1, e2 = np.array([.6, .8, 0]), np.array([0, 0, 1.]); q = p - knot; along = q @ ax; ang = np.arctan2(q @ e1, q @ e2)
+head = v[:13380][hw[:13380] > .8]; htop, hback = head[:, 1].max(), head[:, 0].min(); knot = np.array([hback + .01, htop - .03, 0]) if not MAN else np.array([hback + .06, htop + .005, 0]); ax = np.array([.8, -.6, 0]); ax /= np.linalg.norm(ax); e1, e2 = np.array([.6, .8, 0]), np.array([0, 0, 1.]); q = p - knot; along = q @ ax; ang = np.arctan2(q @ e1, q @ e2)
 st = noise(np.stack([ang * 46, along * 16, along * 0 + 2], 1), 1, 1) * .5 + noise(np.stack([ang * 130, along * 22, along * 0 + 5], 1), 1, 1) * .5
-hl = S01(.30, .62, H + (noise(np.stack([ang * 150, along * 30, along * 0], 1), 1, 2) - .5) * .9); hc = lin('#0b0706') + (lin('#3b2519') - lin('#0b0706')) * S01(.38, .8, st)[:, None]; C += (hc - C) * hl[:, None]
+hl = S01(.30, .62, H + (noise(np.stack([ang * 150, along * 30, along * 0], 1), 1, 2) - .5) * .9); hc = lin(HAIR[0]) + (lin(HAIR[1]) - lin(HAIR[0])) * S01(.38, .8, st)[:, None]; C += (hc - C) * hl[:, None]
 # 水着：体にぴったりした競技用。縫い目、縁のゴム、布の織り目、しわ
 z = np.abs(p[:, 2]); y = p[:, 1]; front = p[:, 0] > 0; leg = y - (crotch + np.maximum(0, z - .02) * 1.05)
+ys, zz_ = J['neck'][1] / 1.3941, abs(J['l-shoulder'][2]) / .1437; y = y / ys; z = z / zz_   # 基準の体に合わせて測る
 neck = np.where(front, 1.255 - z * .2 + S01(.045, .075, z) * .16, 1.215 + z * .5 + S01(.05, .1, z) * .12); arm = .150 - S01(1.17, 1.29, y) * .052 - z; strap = np.minimum(np.minimum(.021 - np.abs(z - .083), y - 1.2), 1.375 - y)
-sd = np.minimum(leg, np.maximum(np.minimum(neck - y, arm), strap)); sd = np.where(HW > .3, -1, sd); su = S01(-.0006, .0006, sd)
-zs = np.abs(at(smooth(v2, np.ones(n), e, deg, 40))[:, 2]); pan = zs - .078 + .05 * S01(.9, 1.15, y); cl = np.where((pan > 0)[:, None], lin('#101d3c'), lin('#8e1119')); cl = cl + (lin('#d9d9d6') - cl) * (1 - S01(.0028, .0036, np.abs(pan)))[:, None]
+sd = np.minimum(leg, np.maximum(np.minimum(neck - y, arm), strap)) if not MAN else np.minimum(p[:, 1] - (crotch + np.maximum(0, np.abs(p[:, 2]) - .02) * .72), crotch + .165 - .012 * front - p[:, 1]); sd = np.where(HW > .3, -1, sd); su = S01(-.0006, .0006, sd)
+zs = np.abs(at(smooth(v2, np.ones(n), e, deg, 40))[:, 2]); pan = zs - .078 + .05 * S01(.9, 1.15, y); cl = np.where((pan > 0)[:, None], lin(SUIT[0]), lin(SUIT[1])); cl = cl + (lin(SUIT[2]) - cl) * (1 - S01(.0028, .0036, np.abs(pan)))[:, None]
 wr = noise(p, [14, 46, 14], 3); cl = cl * (.80 + .4 * wr)[:, None] * (.93 + .14 * noise(p, 600))[:, None]; band = (1 - S01(.006, .0068, sd)); cl = cl * (1 - .35 * band)[:, None]
 sh = np.exp(-np.maximum(-sd, 0) / .0035) * (sd < 0); C *= (1 - .5 * sh * (sd > -.02))[:, None]
 C += (cl - C) * su[:, None]; height = height + (.5 + .35 * (wr - .5) + .12 * (noise(p, 700) - .5) + .22 * band - height) * su; height = height + (.35 + .5 * (st - .3) - height) * hl
@@ -75,7 +87,8 @@ np.savez_compressed(out + '/aux.npz', h=fill(height), r=fill(rough), k=fill(kind
 # 目
 # 画像の継ぎ目では点を分ける
 key = tv.ravel() * 100000 + tt.ravel(); uq, inv = np.unique(key, return_inverse=True); bi, ti = uq // 100000, uq % 100000; nb = normals(v2, T)
-parts = [(v2[bi], inv.reshape(-1, 3), np.c_[np.ones((len(bi), 3)), np.zeros(len(bi))], W0[bi], VT[ti], nb[bi])]
+KI = fill(kind); px = lambda a: np.clip((a * SZ).astype(int), 0, SZ - 1); isk = 1 - KI[px(1 - VT[ti][:, 1]), px(VT[ti][:, 0])]   # 点の色の赤に、肌かどうかを入れる
+parts = [(v2[bi], inv.reshape(-1, 3), np.c_[isk, isk, isk, np.zeros(len(bi))], W0[bi], VT[ti], nb[bi])]
 for s in 'lr':
     ids = np.array(gverts(f'helper-{s}-eye')); re = {a: i for i, a in enumerate(ids)}; ev = v2[ids]; c = ev.mean(0); d = np.linalg.norm(ev[:, 1:] - c[1:], axis=1) * (ev[:, 0] > c[0]) + 9 * (ev[:, 0] <= c[0])
     ec = np.where((d < .0028)[:, None], lin('#0c0806'), np.where((d < .0066)[:, None], lin('#3d2416'), lin('#dcd6cf'))); w = np.zeros((len(ids), len(BONES))); w[:, 5] = 1
@@ -89,7 +102,8 @@ for i in range(9):
     for k in range(18): p0, p1 = i * 18 + k, i * 18 + (k + 1) % 18; bt += [[p0, p0 + 18, p1], [p1, p0 + 18, p1 + 18]]
 bt = np.array(bt); f = bv[bt]; 
 if (np.cross(f[:, 1] - f[:, 0], f[:, 2] - f[:, 0]) * (f.mean(1) - bc)).sum() < 0: bt = bt[:, ::-1]
-w = np.zeros((len(bv), len(BONES))); w[:, 5] = 1; parts.append((bv, bt, np.c_[np.array([.012, .007, .005]) * (1 + 1.6 * (np.sin(b * 9 + a * 2).reshape(-1, 1) > .2)), np.ones(len(bv))], w, None, None))
+w = np.zeros((len(bv), len(BONES))); w[:, 5] = 1
+if not MAN: parts.append((bv, bt, np.c_[lin(HAIR[0]) * 4.5 * (1 + 1.6 * (np.sin(b * 9 + a * 2).reshape(-1, 1) > .2)), np.ones(len(bv))], w, None, None))
 off = 0; VV, TT, CC, WW, NN, UV = [], [], [], [], [], []
 for pv, pt, pc, pw, pu, pn in parts: VV.append(pv); TT.append(pt + off); CC.append(pc); WW.append(pw); NN.append(normals(pv, pt) if pn is None else pn); UV.append(np.zeros((len(pv), 2)) if pu is None else pu); off += len(pv)
 VV, TT, CC, WW, NN, UV = map(np.concatenate, (VV, TT, CC, WW, NN, UV))
@@ -102,7 +116,7 @@ pad = lambda b: b + b'\0' * (-len(b) % 4)
 secs = [('position', q.tobytes()), ('normal', np.round(NN * 127).astype('i1').tobytes()), ('color', np.round(np.clip(CC, 0, 1) ** np.array([1 / 2.2] * 3 + [1]) * 255).astype('u1').tobytes()), ('uv', np.round(np.clip(UV, 0, 1) * 65535).astype('<u2').tobytes()), ('bone', o.astype('u1').tobytes()), ('weight', wb.astype('u1').tobytes()), ('index', TT.astype('<u2').tobytes())]
 blob_, meta = b'', {}
 for k, b in secs: meta[k] = [len(blob_), len(b)]; blob_ += pad(b)
-open(data + '/diver.bin', 'wb').write(blob_)
+open(data + f'/diver{tail}.bin', 'wb').write(blob_)
 r = lambda x: [round(float(i), 4) for i in x]
-json.dump({'n': len(VV), 'lo': r(lo), 'size': size, 'sections': meta, 'bones': BONES, 'pivots': [r(p) for p in P], 'tips': {'top': round(float(top), 4), 'finger': r(J['l-finger-3-4']), 'toe': r(J['l-foot-2'])}, 'crotch': round(float(crotch), 4)}, open(data + '/diver.json', 'w'))
+json.dump({'n': len(VV), 'lo': r(lo), 'size': size, 'sections': meta, 'bones': BONES, 'pivots': [r(p) for p in P], 'tips': {'top': round(float(top), 4), 'finger': r(J['l-finger-3-4']), 'toe': r(J['l-foot-2']), 'eye': r((J['l-eye'] + J['r-eye']) / 2)}, 'crotch': round(float(crotch), 4)}, open(data + f'/diver{tail}.json', 'w'))
 np.savez(out + '/mesh.npz', v=v2[bi], t=inv.reshape(-1, 3), uv=VT[ti], n=nb[bi]); print(len(VV), len(TT), len(blob_), {b: r(p) for b, p in zip(BONES, P)})

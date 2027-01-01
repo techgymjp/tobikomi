@@ -1,5 +1,5 @@
 """室内プールをBlenderで作り、光を計算して画像に焼き込む。
-使い方: MPFB=... python hall.py 出力先 [plate|env|deck|set|all] [サンプル数]"""
+使い方: MPFB=... python hall.py 出力先 [plate|env|pano|deck|set|all] [サンプル数]"""
 import sys, os, json, math; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy, bmesh, numpy as np
 from human import *
@@ -169,6 +169,19 @@ if what in ('plate', 'all'):
 if what in ('env', 'all'):
     hide(BIG + REST); shot('env', 512, 256, B(2, 5, 1.5), 'PANO', exr=True, panorama_type='EQUIRECTANGULAR')
     im = bpy.data.images.load(f'{out}/env.exr'); a = np.array(im.pixels[:]).reshape(im.size[1], im.size[0], 4)[::-1, :, :3]; a = a[:a.shape[0] // 2 * 2].reshape(a.shape[0] // 2, 2, a.shape[1] // 2, 2, 3).mean((1, 3)); Image.fromarray((np.clip(a / 24, 0, 1) ** .25 * 255).astype('u1')).save(f'{out}/env_hdr.png')   # 明るさを4乗根で8bitに詰める; hide(BIG + REST, False)
+if what == 'pano':
+    # 本人の目線で見回す会場。横からの画面には映らない、両端と手前の壁も作る。箱の内側に貼って使う
+    sky = bpy.data.materials['sky']; band = bpy.data.materials['band']
+    for x, s in ((-X, -1), (X, 1)):
+        a, b = sorted((x, x + s * .3)); box(a, b, -.5, 9.6, -28.5, 14.3, wallm); box(a, b, 15.6, 21, -28.5, 14.3, wallm); box(a, b, 0, 1.3, -17, 14.3, wallm); g = sorted((x + s * .5, x + s * .6)); box(*g, 9.4, 15.8, -28.5, 14.3, sky)
+        for z in np.arange(-28, 14.1, 3): box(a, b, 9.6, 15.6, z - .08, z + .08, dark)
+        for y in (9.6, 12.6, 15.6): box(a, b, y - .07, y + .07, -28.5, 14.3, dark)
+        q = sorted((x - s * .06, x)); box(*q, 2.2, 4.4, -16, 13, band)
+    box(-X, X, -.5, 7.2, 14, 14.3, wallm); box(-X, X, 13.2, 21, 14, 14.3, wallm); box(-X, X, 7, 13.4, 14.5, 14.6, sky); box(-X, X, .9, 2.6, 13.94, 14, band)
+    for x in np.arange(-X, X + .1, 2.5): box(x - .07, x + .07, 7.2, 13.2, 14, 14.2, dark)
+    for y in (7.2, 10.2, 13.2): box(-X, X, y - .07, y + .07, 13.95, 14.2, dark)
+    box(-3, X, -.6, .12, 11, 14, tiled(mat('deck3', rough=.35), '#b9c3c6', '#a9b4b8', '#7d878b', .3)); hide(BIG + REST)
+    shot('pano', 3072, 1536, B(3, 6, 0), 'PANO', rot=(math.pi / 2, 0, -math.pi / 2), panorama_type='EQUIRECTANGULAR')
 if what in ('deck', 'all'):
     ceil = [o for o in col.objects if o.location.length == 0 and o.data and len(o.data.vertices) and min(v.co.z for v in o.data.vertices) > 15]
     for o in ceil: o.visible_camera = False
