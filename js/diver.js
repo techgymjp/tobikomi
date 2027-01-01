@@ -12,7 +12,7 @@ vec3 pos(vec3 v){return rot(v)+2.*(gQ.w*gT.xyz-gT.w*gQ.xyz+cross(gQ.xyz,gT.xyz))
 
 // 1人分のデータを読む。who=a〜d
 export async function loadDiver(url, who, get, image, tex) {
-  const t = who === 'a' ? '' : '-' + who, [m, bin, iSkin, iBody] = await Promise.all([get(`${url}diver${t}.json`, 'json'), get(`${url}diver${t}.bin`, 'arrayBuffer'), image(`skin${t}.jpg`), image(`body${t}.jpg`)]);
+  const t = who === 'a' ? '' : '-' + who, [m, bin, iSkin, iBody] = await Promise.all([get(`${url}diver${t}.json?2`, 'json'), get(`${url}diver${t}.bin?2`, 'arrayBuffer'), image(`skin${t}.jpg?2`), image(`body${t}.jpg?2`)]);
   const at = (k, A) => new A(bin, m.sections[k][0], m.sections[k][1] / A.BYTES_PER_ELEMENT), g = new T.BufferGeometry();
   const q = at('position', Uint16Array), p = new Float32Array(q.length); for (let i = 0; i < q.length; i++) p[i] = q[i] / 65535 * m.size + m.lo[i % 3];
   const c8 = at('color', Uint8Array), c = new Float32Array(c8.length); for (let i = 0; i < c.length; i++) c[i] = i % 4 === 3 ? c8[i] / 255 : (c8[i] / 255) ** 2.2;
@@ -30,11 +30,11 @@ export function makeDiver({ m, g, skin, body }, water) {
   mat.onBeforeCompile = s => {
     Object.assign(s.uniforms, { uD, uWet, uT, tWater, uEye });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + SKIN_V + 'varying vec3 vW3;').replace('#include <beginnormal_vertex>', 'bones();vec3 objectNormal=rot(normal);').replace('#include <begin_vertex>', 'vec3 transformed=pos(position);vHair=color.a;vW3=(modelMatrix*vec4(transformed,1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHair;varying vec3 vW3;uniform float uWet,uT;uniform vec4 uEye;uniform sampler2D tWater;float gSkin,gAO,gSub;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHair;varying vec3 vW3;uniform float uWet,uT;uniform vec4 uEye;uniform sampler2D tWater;float gSkin,gAO,gSub,gHair;')
       // aHair=1の所（目とおだんご）は、画像でなく点の色を使う
-      .replace('#include <map_fragment>', 'if(distance(vW3,uEye.xyz)<uEye.w)discard;vec4 sk=texture2D(map,vMapUv);diffuseColor.rgb=mix(sk.rgb,vColor.rgb,step(.5,vHair));gSkin=vColor.r*step(vHair,.5);').replace('#include <color_fragment>', '')
+      .replace('#include <map_fragment>', 'if(distance(vW3,uEye.xyz)<uEye.w)discard;vec4 sk=texture2D(map,vMapUv);diffuseColor.rgb=mix(sk.rgb,vColor.rgb,step(.5,vHair));gSkin=vColor.r*step(vHair,.5);gHair=vColor.g*(1.-vColor.r)*step(vHair,.5);').replace('#include <color_fragment>', '')
       .replace('#include <roughnessmap_fragment>', `vec4 tr=texture2D(roughnessMap,vRoughnessMapUv);gAO=mix(tr.b,1.,step(.5,vHair));gSub=smoothstep(.02,-.05,vW3.y);
-float wetN=texture2D(tWater,vMapUv*3.).r;float roughnessFactor=mix(mix(tr.g,.25,step(.5,vHair)),mix(.14,.32,wetN),uWet*.8);diffuseColor.rgb*=mix(1.,.86,uWet)*mix(vec3(1.),vec3(.95,.72,.66)+vec3(.05,.28,.34)*gAO,gSkin)*(.45+.55*gAO);`)
+float wetN=texture2D(tWater,vMapUv*3.).r;float roughnessFactor=mix(mix(tr.g,.25,step(.5,vHair)),mix(.14,.32,wetN),uWet*.8);roughnessFactor=mix(roughnessFactor,mix(.56,.40,uWet)+(tr.g-.5)*.5,gHair);diffuseColor.rgb*=mix(1.,.86,uWet)*mix(vec3(1.),vec3(.95,.72,.66)+vec3(.05,.28,.34)*gAO,gSkin)*(.45+.55*gAO);`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 #if NUM_DIR_LIGHTS>0
 // 肌の中で光が広がり、影との境目がほんのり赤くなる

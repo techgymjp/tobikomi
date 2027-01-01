@@ -7,5 +7,7 @@ v = m['v']; me = bpy.data.meshes.new('b'); me.from_pydata([(a, -c, b) for a, b, 
 mt = bpy.data.materials.new('m'); mt.use_nodes = True; me.materials.append(mt); im = bpy.data.images.new('ao', 1024, 1024); n = mt.node_tree.nodes.new('ShaderNodeTexImage'); n.image = im; mt.node_tree.nodes.active = n
 S.world = bpy.data.worlds.new('w'); S.world.light_settings.distance = .22; S.render.engine = 'CYCLES'; S.cycles.samples = 48; bpy.context.view_layer.objects.active = o; o.select_set(True); S.render.bake.margin = 8; bpy.ops.object.bake(type='AO')
 ao = np.array(im.pixels[:]).reshape(1024, 1024, 4)[::-1, :, 0]; q = np.load(out + '/aux.npz'); half = lambda a: a.reshape(1024, 2, 1024, 2).mean((1, 3))
+ao = np.maximum(ao, half(q['f']))   # 目とおだんごは暗くしない
+ao = ao * (1 - .95 * half(q['m']))         # 口の中は光らせない
 Image.fromarray((np.clip(np.stack([half(q['h']), half(q['r']), ao], -1), 0, 1) * 255).astype('u1')).save(data + f'/body{tail}.jpg', quality=88, subsampling=0)
 Image.open(out + '/skin.png').save(data + f'/skin{tail}.jpg', quality=84, progressive=True); print('OK')
