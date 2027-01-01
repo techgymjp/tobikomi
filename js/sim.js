@@ -108,7 +108,7 @@ export class Dive {
     const end = this.t; this.t = end - .004; this.stand(); const was = this.pose; this.t = end; this.stand(); this.vel = {};
     for (const n in QUICK) this.vel[n] = clamp((this.pose[n] - was[n]) / .004, -900, 900);    // 踏み切りの勢いを、そのまま空中へ引き継ぐ
     this.phase = 'air'; this.t = 0; this.x0 = this.x; this.y0 = this.y; this.spinAngle = this.angle;
-    this.tilt0 = C.hipShare * this.pose.hip * this.face_; if (this.kind.straight) { this.opened = true; this.openAt = -1; } this.v0 = Math.sqrt(2 * C.gravity * this.height) * k;
+    this.tilt0 = C.hipShare * this.pose.hip * this.face_; if (this.kind.straight) { this.opened = true; this.openAt = -1; } this.v0 = Math.sqrt(2 * C.gravity * this.height) * k; this.onLeave?.();
   }
   // 指が触れた。戻り値は、何が始まったか
   press() {

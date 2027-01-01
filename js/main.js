@@ -4,6 +4,9 @@ import * as snd from './audio.js';
 import { LANGS, RTL, text, urlOf, pick, SITE } from './i18n.js';
 import { createScene } from './scene.js';
 
+// Androidアプリの時だけ、広告・戻るボタン・共有メニューの部品を足す。gateは、全画面の広告をはさんでから進む
+const app = window.Capacitor?.isNativePlatform?.() ? await import('./app.js') : null, gate = f => app ? app.gate(f) : f();
+
 const $ = id => document.getElementById(id), body = document.body;
 const store = { get(k) { try { return localStorage.getItem('tobikomi.' + k); } catch { return null; } }, set(k, v) { try { localStorage.setItem('tobikomi.' + k, v); } catch {} } };
 const q = new URLSearchParams(location.search);
@@ -28,7 +31,7 @@ function setLang(l) {
   // 日本語と中国語の題名は、1文字ずつ縦に積む
   if (l === 'ja' || l === 'zh-Hant') for (const e of document.querySelectorAll('h1 [data-t]')) { const s = e.textContent; e.setAttribute('aria-label', s); e.innerHTML = s.match(/[0-9a-z]+|./g).map(c => `<i aria-hidden="true">${c}</i>`).join(''); }
   for (const e of document.querySelectorAll('[data-a]')) e.setAttribute('aria-label', t[e.dataset.a]);
-  paint();
+  app?.setLang(l); paint();
 }
 // 技の一覧と設定の、選ばれている所を描き直す
 const note = id => (!opt.eyes && t['m' + id]) || t['n' + id];      // コツ。見え方に合わせる
@@ -37,7 +40,7 @@ function paint() {
   $('dives').innerHTML = DIVES.map(d => { const b = store.get(`bestP.${d.id}`); return `<li><button data-k="${d.id}" class="${d.id === opt.kind ? 'on' : ''}"><b>${t['d' + d.id]}</b><span>${note(d.id)}</span><em><bdi>${d.code}</bdi><i>×${d.dd.toFixed(1)}</i>${b ? `<u><bdi>${b}</bdi> ${t.points}</u>` : ''}</em></button></li>`; }).join('');
   for (const b of document.querySelectorAll('#set [data-o]')) { const [k, v] = b.dataset.o.split(':'); b.setAttribute('aria-pressed', String(opt[k]) === v); }
 }
-$('lang').onchange = e => { setLang(e.target.value); store.set('lang', lang); try { history.replaceState(null, '', root + (lang === 'ja' ? '' : lang + '/') + location.search); } catch {} };
+$('lang').onchange = e => { setLang(e.target.value); store.set('lang', lang); if (!app) try { history.replaceState(null, '', root + (lang === 'ja' ? '' : lang + '/') + location.search); } catch {} };
 setLang(lang);
 
 // 遊び方の絵は、ゲームの体の形をそのまま線にする
@@ -62,20 +65,33 @@ let dive = new Dive(kind()), twin = null, firstDive = null, since2 = null, at = 
 let faces = true, intro = 9, outro = 0;      // faces：開いて最初の1本だけ、顔の場面を見せる
 // 顔に寄る場面の時間。introは構えてから、outroは浮いてから
 let marks = null, shot = null, shotFile = null;
+// 空中からのやり直し（アプリだけ）：踏み切った瞬間を取っておき、戻した後は指が触れるまで止めておく
+let mark = null, frozen = false, redone = false, undo = [];
 // BGM：題名では普通に、構えの間は小さく。踏み切ったら消し、結果が出たら静かに戻す
 const BGM = { title: .5, how: .4, pick: .4, play: .26, result: .36 };
-const go = s => { at = s; body.dataset.at = s; snd.level('bgm', BGM[s], s === 'result' ? 1.2 : .6); };
-function reset() { dive = new Dive(kind()); twin = kind().pair && firstDive ? firstDive.echo() : null; since2 = null; marks = shot = shotFile = null; view?.pair(!!twin); since = null; shown = cheered = false; outro = 0; intro = faces ? 0 : 9; rate = speed; finger = null; keyCrouch = 0; snd.level('under', 0); snd.level('wind', 0); snd.level('crowd', .5, .4); }
+const go = s => { at = s; body.dataset.at = s; snd.level('bgm', BGM[s], s === 'result' ? 1.2 : .6); app?.at(s); };
+function reset() { dive = new Dive(kind()); twin = kind().pair && firstDive ? firstDive.echo() : null; since2 = null; marks = shot = shotFile = null; view?.pair(!!twin); since = null; shown = cheered = false; outro = 0; intro = faces ? 0 : 9; mark = null; frozen = redone = false; undo = []; if (app) dive.onLeave = () => { mark = [copy(dive), twin && copy(twin)]; }; rate = speed; finger = null; keyCrouch = 0; snd.level('under', 0); snd.level('wind', 0); snd.level('crowd', .5, .4); }
 // 技のこつは、その技を初めて飛ぶ時から2回まで、構えている間だけ出す
 function tip() { const k = 'tip.' + opt.kind, n = +store.get(k) || 0, second = twin !== null, on = n < 2 && (!kind().pair || second); $('tip').textContent = on ? note(opt.kind) : ''; if (on) store.set(k, n + 1); }
+function copy(d) {
+  const g = Object.assign(Object.create(Object.getPrototypeOf(d)), d, { log: d.log.slice(), script: d.script?.slice(), vel: { ...d.vel } }); delete g.onLeave;
+  if (g.log.at(-1)?.[1] === 'press') g.log.push([g.clock, 'release']);      // 早く触れて踏み切った時。丸まる所は取り消しておく
+  return g;
+}
+function redo() {
+  if (!mark) return; for (const [k, v] of undo) store.set(k, v); undo = []; [dive, twin] = mark; mark = null; redone = frozen = true;
+  since = since2 = marks = shot = shotFile = null; shown = cheered = skipTap = false; outro = 0; intro = 9; rate = speed; finger = null; view.pair(!!twin);
+  for (const k of ['under', 'wind']) snd.level(k, 0); $('tip').textContent = app.words.go; go('play'); snd.level('bgm', 0, .12); snd.level('crowd', .03, .5); view.cut(false); last = drawn = 0;
+}
 function start() { snd.unlock(); snd.play('click'); store.set('seen', 1); reset(); tip(); go('play'); view.cut(faces); last = drawn = 0; }
-$('play').onclick = () => { snd.unlock(); store.get('seen') ? start() : (snd.play('click'), go('how'), $('how').scrollTop = 0); };
+$('play').onclick = () => { snd.unlock(); store.get('seen') ? gate(start) : (snd.play('click'), go('how'), $('how').scrollTop = 0); };
 $('howBtn').onclick = () => { snd.unlock(); snd.play('click'); go('how'); $('how').scrollTop = 0; };
-$('howPlay').onclick = start;
-$('again').onclick = () => { firstDive = kind().pair && !firstDive ? dive : null; start(); };      // 二人同時は、1本目のあとに2本目を重ねる
-const openPick = () => { snd.unlock(); snd.play('click'); paint(); go('pick'); $('pick').scrollTop = 0; };
-$('pickBtn').onclick = $('change').onclick = openPick; $('pickBack').onclick = () => { snd.play('click'); firstDive = null; reset(); go('title'); last = 0; };
-$('dives').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; opt.kind = +b.dataset.k; store.set('kind', opt.kind); firstDive = null; paint(); store.get('seen') ? start() : (snd.play('click'), reset(), go('how'), $('how').scrollTop = 0); };
+$('howPlay').onclick = () => gate(start);
+$('again').onclick = () => gate(() => { firstDive = kind().pair && !firstDive ? dive : null; start(); });      // 二人同時は、1本目のあとに2本目を重ねる
+let pickFrom = 'title';
+const openPick = () => { pickFrom = at; snd.unlock(); snd.play('click'); paint(); go('pick'); $('pick').scrollTop = 0; };
+$('pickBtn').onclick = $('change').onclick = openPick; $('pickBack').onclick = () => { snd.play('click'); const f = () => { firstDive = null; reset(); go('title'); last = 0; }; pickFrom === 'result' ? gate(f) : f(); };
+$('dives').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; opt.kind = +b.dataset.k; store.set('kind', opt.kind); firstDive = null; paint(); store.get('seen') ? gate(start) : (snd.play('click'), reset(), go('how'), $('how').scrollTop = 0); };
 // ── 設定 ──
 const busy = async f => { $('set').classList.add('busy'); try { await f(); return true; } catch { return false; } finally { $('set').classList.remove('busy'); } };
 $('gear').onclick = () => { snd.unlock(); snd.play('click'); paint(); $('set').classList.add('on'); $('setClose').focus({ preventScroll: true }); $('set').firstElementChild.scrollTop = 0; };
@@ -85,8 +101,10 @@ for (const b of document.querySelectorAll('#set [data-o]')) b.onclick = async ()
   if (k === 'who' && !await busy(() => view.setDiver(val))) return; if (k === 'eyes' && val && !await busy(() => view.loadOwn())) return;
   opt[k] = val; store.set(k, val === true ? '1' : val === false ? '0' : val); setSpeed(); rate = speed; view.calm(opt.calm); body.classList.toggle('calm', opt.calm); paint();
 };
-$('howBack').onclick = () => { snd.play('click'); go('title'); last = 0; };
-$('home').onclick = () => { snd.play('click'); firstDive = null; reset(); go('title'); };
+$('howBack').onclick = () => { snd.play('click'); gate(() => { go('title'); last = 0; }); };
+$('home').onclick = () => { snd.play('click'); gate(() => { firstDive = null; reset(); go('title'); }); };
+// 飛んでいる途中で別のアプリに切り替えたら、戻った時に構えからやり直す
+document.addEventListener('visibilitychange', () => { if (document.hidden && at === 'play' && since === null && dive.phase !== 'ready' && !frozen) { const r = redone; reset(); redone = r; view.cut(false); } });
 go('title'); addEventListener('pointerup', () => { if (snd.ready() && !document.hidden) snd.unlock(); });      // どこに触れても曲が始まる
 let muted = store.get('mute') === '1'; const setMute = () => { snd.mute(muted); $('mute').classList.toggle('off', muted); $('mute').setAttribute('aria-pressed', muted); };
 $('mute').onclick = () => { muted = !muted; store.set('mute', muted ? '1' : '0'); setMute(); snd.unlock(); }; setMute();
@@ -103,7 +121,7 @@ cv.addEventListener('pointerdown', e => {
   if (at !== 'play' || since !== null) return; e.preventDefault(); snd.unlock(); intro = 9; sync(e.timeStamp); if (since !== null) return;
   try { cv.setPointerCapture(e.pointerId); } catch {}
   const f = { id: e.pointerId, x: e.clientX, y: e.clientY, low: e.clientY, lowAt: e.timeStamp, t: e.timeStamp, steer0: dive.steerTo };
-  if (dive.phase !== 'ready') f.act = dive.press();
+  if (frozen) thaw(f); else if (dive.phase !== 'ready') f.act = dive.press();
   finger = f;
 });
 cv.addEventListener('pointermove', e => {
@@ -118,6 +136,7 @@ cv.addEventListener('pointermove', e => {
     if (f.moved) { if (f.act === 'tap') { dive.untap(); f.act = null; } dive.steerTowards(f.steer0 + dx / Math.min(innerWidth, 480) * C.steerDrag); }
   }
 });
+function thaw(f) { frozen = false; $('tip').textContent = ''; if (!dive.kind.straight) f.act = dive.press(); }
 function flick(f, now) { const v = f.rise / Math.max(16, now - f.lowAt) * 1000 / innerHeight; jump(.45 * Math.min(1, f.pull * 1.3) + .55 * clamp(v / .7, 0, 1)); f.wait = true; }
 function up(e) {
   const f = finger; if (!f || f.id !== e.pointerId) return; if (at === 'play') sync(e.timeStamp); finger = null; if (at !== 'play') return;
@@ -132,7 +151,7 @@ addEventListener('keydown', e => {
   if (at !== 'play' || !['Space', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.code)) return;
   e.preventDefault(); if (e.repeat) return; if (outro > .25 && !shown && e.code === 'Space') return show(); intro = 9; sync(e.timeStamp); keys.add(e.code); snd.unlock();
   if (e.code === 'ArrowUp' && dive.phase === 'ready' && keyCrouch > .2) jump(keyCrouch);
-  if (e.code === 'Space' && dive.phase !== 'ready') dive.press();
+  if (e.code === 'Space') frozen ? thaw({}) : dive.phase !== 'ready' && dive.press();
 });
 addEventListener('keyup', e => { if (at !== 'play') return void keys.delete(e.code); sync(e.timeStamp); keys.delete(e.code); if (e.code === 'ArrowDown' && dive.phase === 'ready' && keyCrouch > .2) jump(keyCrouch); if (e.code === 'Space') dive.release(); });
 addEventListener('blur', () => { keys.clear(); if (finger) { finger = null; dive.phase === 'ready' ? dive.setCrouch(0) : dive.release(); } });
@@ -146,14 +165,14 @@ function entered() {
   const r = dive.result; since = 0; view.entry(dive.entryX, r);
   snd.level('wind', 0, .02); snd.level('crowd', 0, .02);
   hitSound(r, 1); snd.level('under', r.clean ? .9 : .5, r.clean ? .06 : .2);
-  const b = parseInt(store.get(bestKey(''))); if (!b || r.cm < b) store.set(bestKey(''), r.cm);
+  const k = bestKey(''), b = parseInt(store.get(k)); if (!b || r.cm < b) { undo.push([k, b || '']); store.set(k, r.cm); }
 }
 function show() {
   const r = dive.result, one = kind().pair && !twin;
   marks = one ? null : twin ? judgePair(twin.result, r, kind().dd) : judge(r, kind().dd);
   $('jd').innerHTML = marks ? marks.groups.map((g, i) => `<div>${twin ? `<small>${[t.first, t.second, t.gap][i]}${i === 2 ? ` <bdi>${marks.gap.toFixed(2)}</bdi> ${t.sec}` : ''}</small>` : ''}<p>${g.map(x => `<span class="${x.out ? 'out' : ''}">${x.v.toFixed(1)}</span>`).join('')}</p></div>`).join('') : '';
-  $('total').innerHTML = marks ? `<small>${t.judges}</small> <bdi>${marks.total.toFixed(2)}</bdi> <small>${t.points}</small>` : ''; $('kindWas').textContent = t['d' + opt.kind] + (kind().pair ? ` – ${one ? t.first : t.second}` : '');
-  if (marks && speed === 1 && marks.total > (parseFloat(store.get(bestKey('P'))) || 0)) store.set(bestKey('P'), marks.total.toFixed(2));
+  $('total').innerHTML = marks ? `<small>${t.judges}</small> <bdi>${marks.total.toFixed(2)}</bdi> <small>${t.points}</small>` : ''; $('kindWas').textContent = t['d' + opt.kind] + (kind().pair ? ` – ${one ? t.first : t.second}` : '') + (redone ? ` – ${app.words.redone}` : '');
+  if (marks && speed === 1 && marks.total > (parseFloat(store.get(bestKey('P'))) || 0)) undo.push([bestKey('P'), store.get(bestKey('P')) || '']), store.set(bestKey('P'), marks.total.toFixed(2));
   body.classList.toggle('two', !!twin);
   $('again').textContent = one ? t.second : t.again; makeCard();
  shown = true; faces = false; snd.level('under', .12, .5); snd.level('crowd', .3, .8);
@@ -161,7 +180,7 @@ function show() {
   $('result').classList.toggle('fail', r.cm >= C.wetLine);
   const f = (a, s, x = '') => `<span>${a}: <b class="${s === 'ok' ? 'ok' : ''}">${t[s]}</b>${x}</span>`;
   $('facts').innerHTML = f(t.s3t, r.open, ` <bdi>${Math.round(r.spread)}°</bdi>`) + f(t.s4t, r.hand) + `<span>${t.best}: <bdi>${store.get(bestKey(''))} ${t.cm}</bdi></span>`;
-  go('result');
+  app?.result(!r.clean && !redone); go('result');
 }
 
 // 入水の瞬間を、水の上と下の半分ずつで切り取った絵にする
@@ -177,10 +196,10 @@ function makeCard() {
 function snap() { shot = document.createElement('canvas'); shot.width = 1080; shot.height = 1350; view.grab(shot.getContext('2d'), 1080, 1350); }
 
 // ── シェア ──
-const shareText = () => `${t.title}${lang === 'ja' ? '：' : ' – '}${t.sub}\n${t['d' + opt.kind]}${marks ? ` ${marks.total.toFixed(2)} ${t.points}` : ''}\n${t.splash} ${dive.result.cm} ${t.cm}${dive.result.clean ? ' – ' + t.clean : ''}\n#techgym`;
+const shareText = () => `${t.title}${lang === 'ja' ? '：' : ' – '}${t.sub}\n${t['d' + opt.kind]}${marks ? ` ${marks.total.toFixed(2)} ${t.points}` : ''}\n${t.splash} ${dive.result.cm} ${t.cm}${dive.result.clean ? ' – ' + t.clean : ''}${redone ? `\n${app.words.redone}` : ''}\n#techgym`;
 const closeSheet = () => { $('sheet').classList.remove('on'); $('share').focus(); };
 $('share').onclick = async () => {
-  const url = urlOf(lang), txt = shareText(); snd.play('click');
+  const url = urlOf(lang), txt = shareText(); snd.play('click'); if (app && await app.share(txt, url)) return;
   if (mobile && navigator.share) { try { const files = shotFile ? [shotFile] : null; await navigator.share(files && navigator.canShare?.({ files }) ? { files, text: `${txt}\n${url}` } : { text: txt, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   const T = encodeURIComponent(txt), U = encodeURIComponent(url);
   $('sx').href = `https://x.com/intent/post?text=${T}&url=${U}`; $('sf').href = `https://www.facebook.com/sharer/sharer.php?u=${U}`; $('sl').href = `https://social-plugins.line.me/lineit/share?url=${U}&text=${T}`;
@@ -205,7 +224,7 @@ function frame(now) {
   if (since !== null && !shot && since > (dive.result.clean ? .13 : .3)) snap();
 }
 function advance(dt) {
-  wall += dt; if (at === 'title' || at === 'how' || at === 'pick') return;
+  wall += dt; if (frozen || at === 'title' || at === 'how' || at === 'pick') return;
   if (at === 'play' && dive.phase === 'ready' && keys.has('ArrowDown')) { keyCrouch = Math.min(1, keyCrouch + dt * 2.4); dive.setCrouch(keyCrouch); crowdHush(); }
   if (keys.has('ArrowLeft') || keys.has('ArrowRight')) dive.steerTowards(dive.steerTo + (keys.has('ArrowRight') ? 1 : -1) * dt * 26);
   if (at === 'play' && since === null) intro += dt;
@@ -226,7 +245,7 @@ function advance(dt) {
   }
 }
 // 確認と、紹介画像を作る時に使う入口
-if (q.has('test')) window.game = { opt, fake() { twin = firstDive = dive; show(); }, get twin() { return twin; }, get marks() { return marks; }, get shot() { return shot; }, get shotFile() { return shotFile; }, get dive() { return dive; }, set dive(d) { dive = d; }, advance, get view() { return view; }, go, entered, start, C, get since() { return since; }, set since(s) { since = s; }, get wall() { return wall; } };
+/* @web-only */ if (q.has('test')) window.game = { opt, fake() { twin = firstDive = dive; show(); }, get twin() { return twin; }, get marks() { return marks; }, get shot() { return shot; }, get shotFile() { return shotFile; }, get dive() { return dive; }, set dive(d) { dive = d; }, advance, get view() { return view; }, go, entered, start, C, get since() { return since; }, set since(s) { since = s; }, get wall() { return wall; } };
 
 // ── 読み込み：音と絵がすべてそろってから始められる ──
 const part = [0, 0], bar = (i, p) => { part[i] = p; $('play').style.setProperty('--p', part[0] * .7 + part[1] * .3); };
@@ -234,3 +253,4 @@ view = await createScene($('c'), { mobile, who: opt.who, base: new URL('../data/
 view.warm(dive); view.calm(opt.calm); body.classList.toggle('calm', opt.calm); if (opt.eyes) await view.loadOwn().catch(() => { opt.eyes = false; paint(); }); requestAnimationFrame(frame);
 await snd.load(p => bar(1, p)).catch(() => {});
 $('play').disabled = false; body.dataset.ready = 1;
+app?.boot({ redo, at: () => at });

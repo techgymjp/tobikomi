@@ -1,0 +1,8 @@
+{
+  "appId": "jp.techgym.tobikomi",
+  "appName": "高飛び込み",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#0a1420"
+  }
+}

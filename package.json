@@ -1,1 +1,24 @@
-{ "name": "tobikomi", "private": true, "type": "module", "scripts": { "build": "node tools/build.mjs", "test": "node --test tools/sim.test.mjs" } }
+{
+  "name": "tobikomi",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "高飛び込み 水しぶきを消す10m（Web / Android）",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "test": "node --test tools/sim.test.mjs",
+    "build:app": "node scripts/build-web.js",
+    "android:sync": "npm run build:app && npx cap sync android",
+    "android:open": "npx cap open android"
+  },
+  "dependencies": {
+    "@capacitor-community/admob": "^8.2.1",
+    "@capacitor/android": "8.5.2",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/core": "8.5.2",
+    "@capacitor/share": "8.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.5.2"
+  }
+}

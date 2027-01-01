@@ -83,5 +83,8 @@ export function play(name, gain = 1, delay = 0, rate = 1) {
 const want = {};      // 音が始まる前に頼まれた大きさも覚えておく
 export function level(name, v, time = .15) { want[name] = v; if (loops[name]) loops[name].gain.setTargetAtTime(v, ctx.currentTime, time); }
 export function mute(m) { muted = m; if (master) master.gain.value = m ? 0 : .9; }
+// 全画面の広告が出ている間は止める
+let held = false;
+export function hold(h) { held = h; if (ctx && loops.crowd) h ? ctx.suspend() : ctx.resume().catch(() => {}); }
 export const ready = () => Object.keys(MAKE).every(n => buf[n]);
-document.addEventListener('visibilitychange', () => { if (!ctx || !loops.crowd) return; document.hidden ? ctx.suspend() : ctx.resume().catch(() => {}); });
+document.addEventListener('visibilitychange', () => { if (!ctx || !loops.crowd) return; document.hidden || held ? ctx.suspend() : ctx.resume().catch(() => {}); });

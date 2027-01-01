@@ -14,6 +14,24 @@
 - 描画に three.js 0.180.0（MIT、`vendor/`）
 - 公開は GitHub Pages、`main` ブランチの直下
 
+## Android アプリ
+
+Capacitor 8 でゲームのファイルを同梱し、アプリにしている（通信がなくても遊べる）。
+
+- 動作確認用：https://github.com/techgymjp/tobikomi/releases/tag/android-latest （QRコード：`docs/apk-qr.png`）。APK直接：https://github.com/techgymjp/tobikomi/releases/latest/download/tobikomi.apk
+- パッケージ名：`jp.techgym.tobikomi`。縦画面固定、全画面、遊んでいる間は画面を消さない
+- アプリだけの部品は `js/app.js`（広告 `js/ads.js`、戻るボタン、共有メニュー、設定の下の項目）と `css/app.css`。Web版では読み込まない
+- 戻るボタン：飛んでいる時と遊び方と技の一覧では題名へ、題名と結果では終わる。1本が約2秒なので、一時停止の画面はない。空中で別のアプリに切り替えたら、構えからやり直す
+- 広告：バナーは題名・遊び方・結果の下だけ。全画面は、飛び始める時・題名に戻る時・もう一度の時に毎回。リワードは、しぶきが消えなかった1本を、踏み切った瞬間からやり直す時だけ（1本に1回。結果と共有の文に「やり直し1回」と出る）
+- `npm run build:app` が `www/` を作る。共有用の見出しと、確認用の入口（`@web-only` の行）は、アプリには入れない
+- `.github/workflows/android.yml` が、`main` に送るたびにAPKを作ってリリースに載せる（テスト広告）。Google Play用のAABは、署名鍵のSecrets 4つと、本番のAdMobのアプリIDがそろってから作られる
+- 本番の広告ID：アプリIDは `android/app/src/main/res/values/strings.xml` の `admob_app_id`、広告ユニットは `js/ads.js` の `UNITS.android.production`
+- アイコンと起動画面は `python3 tools/assets/icon.py`。ストアの掲載文と画像は `docs/store/`
+
+## ライセンス
+
+著作権はテックジム株式会社に帰属します。許可のない複製・改変・再配布・公開・販売はできません。受講生が学習のために使うことはできます。くわしくは `LICENSE`。
+
 ## 見た目の素材
 
 - 選手：MakeHuman / MPFB2 の人体（CC0。PyPIの `anny` 0.6.2 に入っているもの）から `tools/assets/diver.py` で作る → `data/diver.*`。肌・水着・髪の画像（`data/skin.jpg`）と、凹凸・つや・くぼみ（`data/body.jpg`）は、続けて `diver_ao.py` で作る。髪の束・おくれ毛・まつげ・おだんごは `hair.py`（`diver.py` が読み込む）。最後に a〜d を付けると、4人それぞれになる。設定に出す顔は `tools/faces.mjs`
