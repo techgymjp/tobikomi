@@ -4,6 +4,6 @@
     <string name="title_activity_main">High Diving</string>
     <string name="package_name">jp.techgym.tobikomi</string>
     <string name="custom_url_scheme">jp.techgym.tobikomi</string>
-    <!-- AdMobのアプリID。今はGoogleのテスト用。本番のIDが届いたら差し替える -->
-    <string name="admob_app_id">ca-app-pub-3940256099942544~3347511713</string>
+    <!-- AdMobのアプリID（高飛び込み、Android） -->
+    <string name="admob_app_id">ca-app-pub-6411535997477460~6241729157</string>
 </resources>
