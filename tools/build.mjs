@@ -56,7 +56,7 @@ ${['vendor/three.module.min.js', 'vendor/three.core.min.js', 'js/scene.js', 'js/
 <section id="pick"><div class="in"><h2 data-t="pick"></h2><ol id="dives"></ol><div class="row"><button class="sub" id="pickBack" data-t="back"></button></div></div></section>
 <section id="result">
 <div class="score"><div class="k" id="kindWas"></div><div class="l" data-t="splash"></div><div class="n"><bdi id="n"></bdi><small data-t="cm"></small></div><p class="msg"><b id="msg"></b></p><div id="jd"></div><div id="total"></div></div>
-<div class="acts"><div class="facts" id="facts"></div><button class="main" id="again" data-t="again"></button><div class="row"><button class="sub" id="change" data-t="pick"></button><button class="sub" id="share" data-t="share"></button></div></div>
+<div class="acts"><div class="facts" id="facts"></div><button class="main" id="again" data-t="again"></button><button class="sub" id="pace" hidden></button><div class="row"><button class="sub" id="change" data-t="pick"></button><button class="sub" id="share" data-t="share"></button></div></div>
 </section>
 <p id="tip"></p>
 <button class="icon" id="home" data-a="home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7M6.5 9.5V20h11V9.5"/></svg></button>

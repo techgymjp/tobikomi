@@ -89,6 +89,13 @@ $('howBtn').onclick = () => { snd.unlock(); snd.play('click'); go('how'); $('how
 $('howPlay').onclick = () => gate(start);
 $('again').onclick = () => gate(() => { firstDive = kind().pair && !firstDive ? dive : null; start(); });      // 二人同時は、1本目のあとに2本目を重ねる
 let pickFrom = 'title';
+// 実際の速さで3回続けてしぶきが消えなかったら、ゆっくりの練習をすすめる。ゆっくりで消えたら、実際の速さをすすめる
+let misses = 0;
+function pace(r, one) {
+  if (r.clean) misses = 0; else if (speed === 1) misses++;
+  const to = one || urlSpeed ? null : speed === 1 ? misses >= 3 && 'trySlow' : r.clean && 'tryReal'; $('pace').hidden = !to; if (to) $('pace').textContent = t[to];
+}
+$('pace').onclick = () => gate(() => { opt.slow = !opt.slow; store.set('slow', opt.slow ? '1' : '0'); misses = 0; setSpeed(); paint(); firstDive = null; start(); });
 const openPick = () => { pickFrom = at; snd.unlock(); snd.play('click'); paint(); go('pick'); $('pick').scrollTop = 0; };
 $('pickBtn').onclick = $('change').onclick = openPick; $('pickBack').onclick = () => { snd.play('click'); const f = () => { firstDive = null; reset(); go('title'); last = 0; }; pickFrom === 'result' ? gate(f) : f(); };
 $('dives').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; opt.kind = +b.dataset.k; store.set('kind', opt.kind); firstDive = null; paint(); store.get('seen') ? gate(start) : (snd.play('click'), reset(), go('how'), $('how').scrollTop = 0); };
@@ -180,7 +187,7 @@ function show() {
   $('result').classList.toggle('fail', r.cm >= C.wetLine);
   const f = (a, s, x = '') => `<span>${a}: <b class="${s === 'ok' ? 'ok' : ''}">${t[s]}</b>${x}</span>`;
   $('facts').innerHTML = f(t.s3t, r.open, ` <bdi>${Math.round(r.spread)}°</bdi>`) + f(t.s4t, r.hand) + `<span>${t.best}: <bdi>${store.get(bestKey(''))} ${t.cm}</bdi></span>`;
-  app?.result(!r.clean && !redone); go('result');
+  pace(r, one); app?.result(!r.clean && !redone); go('result');
 }
 
 // 入水の瞬間を、水の上と下の半分ずつで切り取った絵にする
