@@ -12,8 +12,8 @@ export const Ads = (() => {
         rewarded: 'ca-app-pub-3940256099942544/5224354917',
         banner: 'ca-app-pub-3940256099942544/6300978111',
       },
-      // 本番の広告ユニット（AdMob の「高飛び込み」Android）。IDが届いたら入れる。空の種類は本番ビルドでは出さない
-      production: { interstitial: 'ca-app-pub-6411535997477460/4916205049', rewarded: '', banner: 'ca-app-pub-6411535997477460/2302484149' },
+      // 本番の広告ユニット（AdMob の「高飛び込み」Android）。空の種類は本番ビルドでは出さない
+      production: { interstitial: 'ca-app-pub-6411535997477460/4916205049', rewarded: 'ca-app-pub-6411535997477460/3232422434', banner: 'ca-app-pub-6411535997477460/2302484149' },
     },
     ios: {
       test: {
