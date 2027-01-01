@@ -89,3 +89,5 @@ h3{margin:0 0 2px;font-size:20px;line-height:1.3}#how p{margin:0}
 #tip{z-index:2}@media(max-height:620px){.score .l{margin-inline-start:.5em}body.two .facts{display:none}}
 @media(orientation:landscape) and (max-height:620px){.score{padding-inline:8px}#jd p{gap:2px}#jd span{min-width:32px;font-size:14px;padding:3px 1px}}
 @media(orientation:landscape) and (max-height:620px) and (max-width:900px){body[data-at=result] #result{padding-inline:74px 14px}[dir=rtl] body[data-at=result] #result{padding-inline:14px 74px}body[data-at=result] #mute{left:14px;top:calc(max(14px,env(safe-area-inset-top)) + 54px)}}
+/* 設定：スマホ横向きは2列にして、送らずに全部見せる */
+@media(orientation:landscape) and (max-height:620px){#set{align-items:center;padding:8px max(16px,env(safe-area-inset-right)) 8px max(16px,env(safe-area-inset-left))}#set>div{max-width:600px;margin-bottom:0;padding:10px 16px;display:grid;grid-template-columns:1fr 1fr;gap:4px 20px;align-items:center}#set h2{font-size:20px;margin:0}#set h3{margin:0}#set h2,#setClose{grid-row:1}#setClose{margin:0;min-height:44px;padding:4px 12px}#set .who img{max-width:52px}}

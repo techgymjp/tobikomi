@@ -31,9 +31,10 @@ function setLang(l) {
   paint();
 }
 // 技の一覧と設定の、選ばれている所を描き直す
+const note = id => (!opt.eyes && t['m' + id]) || t['n' + id];      // コツ。見え方に合わせる
 function paint() {
   $('kindNow').textContent = t['d' + opt.kind];
-  $('dives').innerHTML = DIVES.map(d => { const b = store.get(`bestP.${d.id}`); return `<li><button data-k="${d.id}" class="${d.id === opt.kind ? 'on' : ''}"><b>${t['d' + d.id]}</b><span>${t['n' + d.id]}</span><em><bdi>${d.code}</bdi><i>×${d.dd.toFixed(1)}</i>${b ? `<u><bdi>${b}</bdi> ${t.points}</u>` : ''}</em></button></li>`; }).join('');
+  $('dives').innerHTML = DIVES.map(d => { const b = store.get(`bestP.${d.id}`); return `<li><button data-k="${d.id}" class="${d.id === opt.kind ? 'on' : ''}"><b>${t['d' + d.id]}</b><span>${note(d.id)}</span><em><bdi>${d.code}</bdi><i>×${d.dd.toFixed(1)}</i>${b ? `<u><bdi>${b}</bdi> ${t.points}</u>` : ''}</em></button></li>`; }).join('');
   for (const b of document.querySelectorAll('#set [data-o]')) { const [k, v] = b.dataset.o.split(':'); b.setAttribute('aria-pressed', String(opt[k]) === v); }
 }
 $('lang').onchange = e => { setLang(e.target.value); store.set('lang', lang); try { history.replaceState(null, '', root + (lang === 'ja' ? '' : lang + '/') + location.search); } catch {} };
@@ -66,7 +67,7 @@ const BGM = { title: .5, how: .4, pick: .4, play: .26, result: .36 };
 const go = s => { at = s; body.dataset.at = s; snd.level('bgm', BGM[s], s === 'result' ? 1.2 : .6); };
 function reset() { dive = new Dive(kind()); twin = kind().pair && firstDive ? firstDive.echo() : null; since2 = null; marks = shot = shotFile = null; view?.pair(!!twin); since = null; shown = cheered = false; outro = 0; intro = faces ? 0 : 9; rate = speed; finger = null; keyCrouch = 0; snd.level('under', 0); snd.level('wind', 0); snd.level('crowd', .5, .4); }
 // 技のこつは、その技を初めて飛ぶ時から2回まで、構えている間だけ出す
-function tip() { const k = 'tip.' + opt.kind, n = +store.get(k) || 0, second = twin !== null, on = n < 2 && (!kind().pair || second); $('tip').textContent = on ? t['n' + opt.kind] : ''; if (on) store.set(k, n + 1); }
+function tip() { const k = 'tip.' + opt.kind, n = +store.get(k) || 0, second = twin !== null, on = n < 2 && (!kind().pair || second); $('tip').textContent = on ? note(opt.kind) : ''; if (on) store.set(k, n + 1); }
 function start() { snd.unlock(); snd.play('click'); store.set('seen', 1); reset(); tip(); go('play'); view.cut(faces); last = drawn = 0; }
 $('play').onclick = () => { snd.unlock(); store.get('seen') ? start() : (snd.play('click'), go('how'), $('how').scrollTop = 0); };
 $('howBtn').onclick = () => { snd.unlock(); snd.play('click'); go('how'); $('how').scrollTop = 0; };
@@ -77,7 +78,7 @@ $('pickBtn').onclick = $('change').onclick = openPick; $('pickBack').onclick = (
 $('dives').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; opt.kind = +b.dataset.k; store.set('kind', opt.kind); firstDive = null; paint(); store.get('seen') ? start() : (snd.play('click'), reset(), go('how'), $('how').scrollTop = 0); };
 // ── 設定 ──
 const busy = async f => { $('set').classList.add('busy'); try { await f(); return true; } catch { return false; } finally { $('set').classList.remove('busy'); } };
-$('gear').onclick = () => { snd.unlock(); snd.play('click'); paint(); $('set').classList.add('on'); $('setClose').focus(); };
+$('gear').onclick = () => { snd.unlock(); snd.play('click'); paint(); $('set').classList.add('on'); $('setClose').focus({ preventScroll: true }); $('set').firstElementChild.scrollTop = 0; };
 $('setClose').onclick = () => { $('set').classList.remove('on'); $('gear').focus(); }; $('set').onclick = e => { if (e.target === $('set')) $('setClose').click(); };
 for (const b of document.querySelectorAll('#set [data-o]')) b.onclick = async () => {
   if ($('set').classList.contains('busy')) return; const [k, v] = b.dataset.o.split(':'), val = v === 'true' ? true : v === 'false' ? false : v; if (opt[k] === val) return; snd.play('click');

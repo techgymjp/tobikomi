@@ -1,5 +1,5 @@
 // 20言語。並びは KEYS のとおり。技と審判と設定の言葉は words.js
-import { MORE, W } from './words.js';
+import { MORE, W, SIDE, M } from './words.js';
 export const SITE = 'https://techgymjp.github.io/tobikomi/';
 export const KEYS = ['name', 'title', 'sub', 'play', 'how', 'back', 'again', 'share', 'home', 'goal', 's1t', 's1', 's2t', 's2', 's3t', 's3', 's4t', 's4', 'fix', 'safety', 'pc', 'splash', 'cm', 'clean', 'small', 'fail', 'ok', 'early', 'late', 'none', 'best', 'copy', 'copied', 'sound', 'lang', 'desc'];
 const D = {
@@ -26,7 +26,7 @@ ta: ['தமிழ்', 'உயரத்திலிருந்து டைவ
 };
 export const LANGS = Object.keys(D);
 export const RTL = ['ar', 'ur'];
-export const text = l => Object.fromEntries([...KEYS.map((k, i) => [k, D[l][i]]), ...MORE.map((k, i) => [k, W[l][i]])]);
+export const text = l => Object.fromEntries([...KEYS.map((k, i) => [k, D[l][i]]), ...MORE.map((k, i) => [k, W[l][i]]), ...SIDE.map((k, i) => [k, M[l][i]])]);
 export const urlOf = l => SITE + (l === 'ja' ? '' : l + '/');
 export function pick(tag) {
   const s = (tag || '').toLowerCase();

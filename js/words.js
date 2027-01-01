@@ -22,3 +22,28 @@ ur: ['غوطہ چنیں', 'سیدھا آگے', 'آگے 1½', 'آگے 2½', 'پی
 sw: ['Chagua mbizi', 'Mbele moja kwa moja', 'Mbele 1½', 'Mbele 2½', 'Nyuma 2½', 'Mbele 3½', 'Kusimama kwa mikono, 2', 'Pamoja na wewe mwenyewe', 'Usijikunje. Unganisha mikono tu', 'Ona buluu mara moja, kisha nyooka', 'Ona buluu mara mbili, kisha nyooka', 'Mgongo kwa maji: mwanzo huyaoni', 'Buluu mara tatu. Hesabu haraka', 'Vuta chini na usubiri utulie', 'Linganisha mbizi ya pili na ya kwanza', 'Waamuzi', 'pointi', 'Tofauti', 'sek', 'Mbizi ya kwanza', 'Mbizi ya pili', 'Mipangilio', 'Mchezaji', 'Mtazamo', 'Kando', 'Macho yako', 'Kasi', 'Halisi', 'Polepole', 'Punguza mtikisiko', 'Hifadhi picha', 'Piga mbizi kutoka jukwaa la mita 10. Ingia kwa kichwa, ukiwa umenyooka na mikono pamoja, na maji hayataruka.'],
 ta: ['டைவைத் தேர்ந்தெடு', 'நேராக முன்னே', 'முன் 1½', 'முன் 2½', 'பின் 2½', 'முன் 3½', 'கைகளில் நின்று 2 சுற்று', 'உன்னுடனே ஜோடி', 'சுருள வேண்டாம். கைகளைச் சேர்த்தால் போதும்', 'நீலத்தை ஒருமுறை பார்த்து விரி', 'நீலத்தை இருமுறை பார்த்து விரி', 'பின்புறமாக: முதலில் நீர் தெரியாது', 'நீலம் மூன்று முறை. வேகமாக எண்ணு', 'கீழே இழுத்துக் காத்திரு, ஆட்டம் நிற்கும்', 'முதல் டைவுடன் இரண்டாவதைப் பொருத்து', 'நடுவர்கள்', 'புள்ளி', 'இடைவெளி', 'வி', 'முதல் டைவ்', 'இரண்டாம் டைவ்', 'அமைப்புகள்', 'வீரர்', 'பார்வை', 'பக்கத்திலிருந்து', 'சொந்தக் கண்', 'வேகம்', 'உண்மை', 'மெதுவாக', 'அசைவைக் குறை', 'படத்தைச் சேமி', '10 மீட்டர் மேடையிலிருந்து டைவ். தலைகீழாக, நேராக, கைகளைச் சேர்த்து நீரில் நுழைந்தால் தெறிப்பு மறைந்துவிடும்.'],
 };
+
+// 横から見る時のコツ（技2〜5）。水の青が見えるのは本人の目線だけなので、そちらはn2〜n5を使う
+export const SIDE = ['m2', 'm3', 'm4', 'm5'];
+export const M = {
+ja: ['1回転したら、指を離す', '2回転したら、指を離す', '後ろ向きに跳ぶ。2回転したら、指を離す', '速い。3回転したら、指を離す'],
+en: ['Let go after 1 full turn', 'Let go after 2 full turns', 'Backwards. Let go after 2 full turns', 'Fast! Let go after 3 full turns'],
+es: ['Suelta tras 1 vuelta completa', 'Suelta tras 2 vueltas completas', 'De espaldas. Suelta tras 2 vueltas', '¡Rápido! Suelta tras 3 vueltas'],
+pt: ['Solte após 1 volta completa', 'Solte após 2 voltas completas', 'De costas. Solte após 2 voltas', 'Rápido! Solte após 3 voltas'],
+de: ['Nach 1 ganzen Drehung loslassen', 'Nach 2 ganzen Drehungen loslassen', 'Rücklings. Nach 2 Drehungen loslassen', 'Schnell! Nach 3 Drehungen loslassen'],
+fr: ['Relâchez après 1 tour complet', 'Relâchez après 2 tours complets', 'De dos. Relâchez après 2 tours', 'Rapide ! Relâchez après 3 tours'],
+it: ['Rilascia dopo 1 giro completo', 'Rilascia dopo 2 giri completi', 'Di spalle. Rilascia dopo 2 giri', 'Veloce! Rilascia dopo 3 giri'],
+ko: ['한 바퀴 돌면 손을 떼기', '두 바퀴 돌면 손을 떼기', '뒤로 뛰기. 두 바퀴 돌면 손을 떼기', '빠름! 세 바퀴 돌면 손을 떼기'],
+'zh-Hant': ['轉完一圈就放開手指', '轉完兩圈就放開手指', '背對水面起跳，轉完兩圈就放開', '很快！轉完三圈就放開手指'],
+id: ['Lepas setelah 1 putaran penuh', 'Lepas setelah 2 putaran penuh', 'Membelakangi. Lepas setelah 2 putaran', 'Cepat! Lepas setelah 3 putaran'],
+ru: ['Отпусти после 1 полного оборота', 'Отпусти после 2 полных оборотов', 'Спиной. Отпусти после 2 оборотов', 'Быстро! Отпусти после 3 оборотов'],
+vi: ['Xoay đủ 1 vòng thì thả tay', 'Xoay đủ 2 vòng thì thả tay', 'Nhảy quay lưng. Đủ 2 vòng thì thả tay', 'Nhanh! Đủ 3 vòng thì thả tay'],
+tr: ['1 tam tur dönünce bırak', '2 tam tur dönünce bırak', 'Sırtın dönük. 2 tur dönünce bırak', 'Hızlı! 3 tur dönünce bırak'],
+th: ['หมุนครบ 1 รอบแล้วปล่อยนิ้ว', 'หมุนครบ 2 รอบแล้วปล่อยนิ้ว', 'หันหลังกระโดด ครบ 2 รอบแล้วปล่อยนิ้ว', 'เร็วมาก ครบ 3 รอบแล้วปล่อยนิ้ว'],
+ar: ['ارفع إصبعك بعد دورة كاملة', 'ارفع إصبعك بعد دورتين كاملتين', 'ظهرك للماء. ارفع إصبعك بعد دورتين', 'سريعة! ارفع إصبعك بعد 3 دورات'],
+hi: ['1 पूरा चक्कर होते ही छोड़ें', '2 पूरे चक्कर होते ही छोड़ें', 'पीठ पानी की ओर। 2 चक्कर पर छोड़ें', 'तेज़! 3 चक्कर होते ही छोड़ें'],
+bn: ['১ পাক পুরো হলে আঙুল ছাড়ুন', '২ পাক পুরো হলে আঙুল ছাড়ুন', 'পিঠ পানির দিকে। ২ পাক হলে ছাড়ুন', 'দ্রুত! ৩ পাক হলে আঙুল ছাড়ুন'],
+ur: ['1 پورا چکر ہوتے ہی چھوڑیں', '2 پورے چکر ہوتے ہی چھوڑیں', 'پیٹھ پانی کی طرف۔ 2 چکر پر چھوڑیں', 'تیز! 3 چکر ہوتے ہی چھوڑیں'],
+sw: ['Achia baada ya mzunguko 1 kamili', 'Achia baada ya mizunguko 2 kamili', 'Mgongo kwa maji. Achia baada ya mizunguko 2', 'Haraka! Achia baada ya mizunguko 3'],
+ta: ['1 முழுச் சுற்று முடிந்ததும் விடு', '2 முழுச் சுற்று முடிந்ததும் விடு', 'பின்புறமாக. 2 சுற்று முடிந்ததும் விடு', 'வேகம்! 3 சுற்று முடிந்ததும் விடு'],
+};
