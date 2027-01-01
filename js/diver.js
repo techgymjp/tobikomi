@@ -43,7 +43,7 @@ float nl=dot(geometryNormal,directionalLights[0].direction);float wrap=(smoothst
 reflectedLight.indirectDiffuse*=gAO;reflectedLight.indirectSpecular*=mix(1.,gAO,.8);
 // 水の中では、揺れる光の網目が体に映る
 if(gSub>0.){vec2 q=vW3.xz+vW3.y*vec2(.35,.5);float ca=min(texture2D(tWater,q*.42+uT*vec2(.03,-.02)).b,texture2D(tWater,q.yx*.36-uT*vec2(.025,.03)).b);reflectedLight.directDiffuse*=1.+gSub*(pow(ca,1.5)*5.-.55);}`)
-      .replace('#include <opaque_fragment>', `float deep=max(0.,-vW3.y);outgoingLight=mix(outgoingLight,outgoingLight*exp(-(deep*.9+.5)*vec3(.20,.075,.04))+vec3(.0,.018,.034)*(1.+deep),gSub);\n#include <opaque_fragment>`);
+      .replace('#include <opaque_fragment>', `float deep=max(0.,-vW3.y);outgoingLight=mix(outgoingLight,outgoingLight*1.08*exp(-(deep*.9+.5)*vec3(.27,.075,.045))+vec3(.0,.016,.026)*(.6+deep),gSub);\n#include <opaque_fragment>`);
   };
   const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
   depth.onBeforeCompile = s => { s.uniforms.uD = uD; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + SKIN_V).replace('#include <begin_vertex>', 'bones();vec3 transformed=pos(position);'); };

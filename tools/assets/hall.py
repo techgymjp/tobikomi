@@ -71,9 +71,9 @@ def crowd():
         for k, b in enumerate(BONES): q += W[:, k:k + 1] * ((v - P[k]) @ R[b].T + pos[b])
         hip = P[bi('thigh_l')]; q = q[:13380] - [hip[0] - .02, hip[1] - .11, 0]
         lower = W[:, [bi(b) for b in BONES if b[:5] in ('pelvi', 'thigh', 'calf_')]].sum(1); foot = W[:, [bi(b) for b in BONES if b[:4] in ('foot', 'ball')]].sum(1); bare = W[:, [bi(b) for b in BONES if b[:4] in ('hand', 'fing', 'lowe', 'head')]].sum(1)
-        T = T[::1]; f = lambda a: a[T].mean(1); idx = np.zeros(len(T), int); idx[f(bare) > .5] = 1; idx[f(lower) > .5] = 2; idx[f(foot) > .5] = 3; idx[f(hm) > .45] = 4; idx[(f(v[:, 1:2])[:, 0] > J['neck'][1] - .015)*(f(hm) <= .45)] = 1
+        T = T[::1]; f = lambda a: a[T].mean(1); idx = np.zeros(len(T), int); idx[f(bare) > .5] = 1; idx[f(lower) > .5] = 2; idx[f(foot) > .5] = 3; idx[f(hm) > .22] = 4; idx[(f(v[:, 1:2])[:, 0] > J['neck'][1] - .015)*(f(hm) <= .22)] = 1
         people.append((np.stack([q[:, 0], -q[:, 2], q[:, 1]], 1), T, idx, race))
-    skin = dict(caucasian=['#d9a585', '#c98f6e'], asian=['#d3a078', '#c08a62'], african=['#5a3726', '#7a4e36']); shirts = ['#d8dadd', '#1f2c44', '#8b2f2a', '#c4bcab', '#3d6b8f', '#4d5a50', '#e2e0d8', '#26272b', '#5c6b7a', '#6a7f98', '#b7c4cf', '#7c2f44']; pants = ['#20252f', '#2f3f5a', '#54504a', '#17181b']; hair = ['#14100e', '#2a1c14', '#4a3220', '#0d0c0c', '#8c8780']
+    skin = dict(caucasian=['#d9a585', '#c98f6e'], asian=['#d3a078', '#c08a62'], african=['#5a3726', '#7a4e36']); shirts = ['#a9afb5', '#1f2c44', '#8b2f2a', '#c4bcab', '#3d6b8f', '#4d5a50', '#8d8f8a', '#26272b', '#5c6b7a', '#6a7f98', '#b7c4cf', '#7c2f44']; pants = ['#20252f', '#2f3f5a', '#54504a', '#17181b']; hair = ['#14100e', '#2a1c14', '#4a3220', '#0d0c0c', '#8c8780']
     cm = {}; cmat = lambda c, r=.8: cm.setdefault(c, mat('c' + c, c, r)); meshes = []
     for i, (v, T, idx, race) in enumerate(people):
         for k in range(4):
@@ -103,10 +103,28 @@ def stands():
     band = noisy(mat('band', rough=.5), '#0f4f8c', '#1266a8', .35, 2, (1, 1, .3)); box(-X, X, .0, 1.28, -17.35, -17.02, band); box(-X, X, 1.28, 1.34, -17.4, -17.0, white)
     for x in np.arange(-X, X, 2.0): pipe((x, 1.3, -17.2), (x, 1.85, -17.2), .02, steel)
     pipe((-X, 1.85, -17.2), (X, 1.85, -17.2), .024, steel); pipe((-X, 1.58, -17.2), (X, 1.58, -17.2), .014, steel)
+    # 審判の7人。プールのふちの、高い椅子に座る
+    wht, navy = mat('polo', '#e9edf0', .8), mat('slacks', '#1b2433', .8)
+    for i in range(7):
+        x, z = -2.6 + i * 1.55, -16.2
+        for a, b in ((-.27, -.24), (-.27, .24), (.27, -.24), (.27, .24)): pipe((x + a, .1, z + b), (x + a * .8, 1.02, z + b * .8), .02, steel, 6)
+        for h in (.35, .68): pipe((x - .25, h, z + .25), (x + .25, h, z + .25), .016, steel, 6)
+        box(x - .25, x + .25, 1.0, 1.05, z - .24, z + .24, dark, .01); box(x - .25, x + .25, 1.3, 1.75, z - .27, z - .24, dark, .01)
+        o = bpy.data.objects.new('judge', P[[0, 9, 18, 28, 48, 60, 72][i]]); o.location = (x, -z + .04, .58); o.location.z = 1.05 - .44 + .34; o.rotation_euler = (0, 0, -math.pi / 2 + rng.normal(0, .06)); col.objects.link(o)
+        for k, m_ in ((0, wht), (2, navy)): o.material_slots[k].link = 'OBJECT'; o.material_slots[k].material = m_
     # 奥の壁、窓、柱
     box(-X, X, top, 9.6, -back - .3, -back, wallm); box(-X, X, 15.6, 24, -back - .3, -back, wallm)
     sky = bpy.data.materials.new('sky'); sky.use_nodes = True; t = sky.node_tree; n = t.nodes; n.clear(); g = n.new('ShaderNodeNewGeometry'); sp = n.new('ShaderNodeSeparateXYZ'); mr = n.new('ShaderNodeMapRange'); mr.inputs[1].default_value = 9.4; mr.inputs[2].default_value = 15.8; rp = n.new('ShaderNodeValToRGB'); e = rp.color_ramp.elements; e[0].color = lin('#f3b98a'); e[1].color = lin('#2f5f96'); k = e.new(.35); k.color = lin('#a9a9bd'); em = n.new('ShaderNodeEmission'); em.inputs[1].default_value = 1.15; o = n.new('ShaderNodeOutputMaterial')
-    t.links.new(g.outputs[0], sp.inputs[0]); t.links.new(sp.outputs[2], mr.inputs[0]); t.links.new(mr.outputs[0], rp.inputs[0]); t.links.new(rp.outputs[0], em.inputs[0]); t.links.new(em.outputs[0], o.inputs[0]); box(-X, X, 9.4, 15.8, -back - .6, -back - .5, sky)
+    t.links.new(g.outputs[0], sp.inputs[0]); t.links.new(sp.outputs[2], mr.inputs[0]); t.links.new(mr.outputs[0], rp.inputs[0]); 
+    t.links.new(rp.outputs[0], em.inputs[0]); M_ = lambda op, a, b: (lambda q: (setattr(q, 'operation', op), [t.links.new(v, q.inputs[i]) if hasattr(v, 'links') or hasattr(v, 'is_linked') else setattr(q.inputs[i], 'default_value', v) for i, v in enumerate((a, b))], q.outputs[0])[-1])(n.new('ShaderNodeMath'))
+    def tex(sc, scale, det, rough=.55):
+        mp = n.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = sc; x = n.new('ShaderNodeTexNoise'); x.inputs['Scale'].default_value = scale; x.inputs['Detail'].default_value = det; x.inputs['Roughness'].default_value = rough; t.links.new(g.outputs[0], mp.inputs[0]); t.links.new(mp.outputs[0], x.inputs['Vector']); return x.outputs['Fac']
+    def over(src, fac, c):
+        mx = n.new('ShaderNodeMix'); mx.data_type = 'RGBA'; t.links.new(fac, mx.inputs[0]); t.links.new(src, mx.inputs[6]); mx.inputs[7].default_value = lin(c); return mx.outputs[2]
+    ramp = lambda v, a, b, hi: (lambda q: (setattr(q, 'interpolation_type', 'SMOOTHSTEP'), t.links.new(v, q.inputs[0]), [setattr(q.inputs[i + 1], 'default_value', x) for i, x in enumerate((a, b, 0, hi))], q.outputs[0])[-1])(n.new('ShaderNodeMapRange'))
+    z = sp.outputs[2]; c_ = rp.outputs[0]; c_ = over(c_, ramp(tex((.16, .16, .75), 1, 9), .47, .72, .75), '#46587c'); c_ = over(c_, ramp(tex((.2, .2, 1.3), 1.3, 8), .54, .74, .6), '#f2c6a4')
+    tree = M_('ADD', M_('MULTIPLY', tex((1, 1, .0), .22, 3), 3.4), M_('MULTIPLY', tex((1, 1, .6), 1.6, 10, .7), .9)); tree = M_('SUBTRACT', M_('ADD', tree, 8.55), z); c_ = over(c_, ramp(tree, -.03, .05, 1), '#131b25')
+    t.links.new(c_, em.inputs[0]); t.links.new(em.outputs[0], o.inputs[0]); box(-X, X, 9.4, 15.8, -back - .6, -back - .5, sky)
     for x in np.arange(-X, X + .1, 2.5): box(x - .06, x + .06, 9.6, 15.6, -back - .25, -back + .05, dark)
     for y in (9.6, 12.6, 15.6): box(-X, X, y - .06, y + .06, -back - .25, -back + .05, dark)
     for x in np.arange(-X + 2.5, X, 7.5): box(x - .35, x + .35, top, 24, -back + .1, -back + .7, conc, .04)
@@ -116,7 +134,7 @@ def roof():
     for x in np.arange(-X + 1.2, X, 5):
         for y in (17.6, 19.4): pipe((x, y, -28), (x, y, 14), .09, tr)
         for i, z in enumerate(np.arange(-28, 14, 1.4)): pipe((x, 17.6 if i % 2 else 19.4, z), (x, 19.4 if i % 2 else 17.6, z + 1.4), .045, tr)
-    lamp = mat('lamp', '#fff4e2', .5, 0, 100); dim = mat('dim', '#ffe9cf', .5, 0, 15)   # 客席の上は暗め、プールの上は明るめ
+    lamp = mat('lamp', '#fff4e2', .5, 0, 100); dim = mat('dim', '#ffe9cf', .5, 0, 9)   # 客席の上は暗め、プールの上は明るめ
     for x in np.arange(-X + 3.7, X, 5):
         for z in np.arange(-24, 13, 4.6): box(x - .16, x + .16, 17.3, 17.36, z - 1.0, z + 1.0, lamp if z > -15 else dim); box(x - .22, x + .22, 17.37, 17.5, z - 1.05, z + 1.05, dark)
 def pool():
@@ -165,7 +183,7 @@ def shot(name, w, h, loc, typ='PERSP', rot=(math.pi / 2, 0, 0), exr=False, **k):
     o = bpy.data.objects.new(name, cd); o.location = loc; o.rotation_euler = rot; col.objects.link(o); S.camera = o; S.render.resolution_x = int(w * scale); S.render.resolution_y = int(h * scale); S.render.filepath = f'{out}/{name}.' + ('exr' if exr else 'png'); bpy.ops.render.render(write_still=True)
 if what in ('plate', 'all'):
     # 観客席側の1枚。横44m・縦22mの板に貼る。目の位置は水面近くの高さ
-    hide(BIG + REST); D_ = 25.; eye = (1.5, 3.2); shot('plate', 2048, 1024, B(eye[0], eye[1], D_ - 17), sensor_width=36, lens=36 * D_ / 44, shift_x=(0 - eye[0]) / 44, shift_y=(11 - eye[1]) / 44, clip_end=200, exr=True); lens('plate', .0019); hide(BIG + REST, False)
+    hide(BIG + REST); D_ = 25.; eye = (1.5, 3.2); shot('plate', 2048, 1024, B(eye[0], eye[1], D_ - 17), sensor_width=36, lens=36 * D_ / 44, shift_x=(0 - eye[0]) / 44, shift_y=(11 - eye[1]) / 44, clip_end=200, exr=True); lens('plate', .0022); hide(BIG + REST, False)
 if what in ('env', 'all'):
     hide(BIG + REST); shot('env', 512, 256, B(2, 5, 1.5), 'PANO', exr=True, panorama_type='EQUIRECTANGULAR')
     im = bpy.data.images.load(f'{out}/env.exr'); a = np.array(im.pixels[:]).reshape(im.size[1], im.size[0], 4)[::-1, :, :3]; a = a[:a.shape[0] // 2 * 2].reshape(a.shape[0] // 2, 2, a.shape[1] // 2, 2, 3).mean((1, 3)); Image.fromarray((np.clip(a / 24, 0, 1) ** .25 * 255).astype('u1')).save(f'{out}/env_hdr.png')   # 明るさを4乗根で8bitに詰める; hide(BIG + REST, False)
