@@ -18,6 +18,10 @@ def noisy(m, c1, c2, sc, detail=6, stretch=(1, 1, 1)):
     t = m.node_tree; n = t.nodes; g = n.new('ShaderNodeNewGeometry'); mp = n.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = stretch; x = n.new('ShaderNodeTexNoise'); x.inputs['Scale'].default_value = sc; x.inputs['Detail'].default_value = detail
     r = n.new('ShaderNodeValToRGB'); r.color_ramp.elements[0].position = .3; r.color_ramp.elements[1].position = .7; r.color_ramp.elements[0].color = lin(c1); r.color_ramp.elements[1].color = lin(c2)
     t.links.new(g.outputs['Position'], mp.inputs[0]); t.links.new(mp.outputs[0], x.inputs['Vector']); t.links.new(x.outputs['Fac'], r.inputs[0]); t.links.new(r.outputs[0], n['Principled BSDF'].inputs['Base Color']); return m
+def grit(m, c1, c2, sc, c3, fine, amt):
+    # 大きな汚れのむらに、細かい粒を重ねる
+    noisy(m, c1, c2, sc, 12); t = m.node_tree; n = t.nodes; p = n['Principled BSDF']; src = p.inputs['Base Color'].links[0].from_socket; g = n.new('ShaderNodeNewGeometry'); x = n.new('ShaderNodeTexNoise'); x.inputs['Scale'].default_value = fine; x.inputs['Detail'].default_value = 3
+    r = n.new('ShaderNodeMapRange'); r.inputs[1].default_value = .52; r.inputs[2].default_value = .68; r.inputs[4].default_value = amt; mx = n.new('ShaderNodeMix'); mx.data_type = 'RGBA'; t.links.new(g.outputs['Position'], x.inputs['Vector']); t.links.new(x.outputs['Fac'], r.inputs[0]); t.links.new(r.outputs[0], mx.inputs[0]); t.links.new(src, mx.inputs[6]); mx.inputs[7].default_value = lin(c3); t.links.new(mx.outputs[2], p.inputs['Base Color']); return m
 def tiled(m, c1, c2, grout, size):
     t = m.node_tree; n = t.nodes; g = n.new('ShaderNodeNewGeometry'); b = n.new('ShaderNodeTexBrick'); b.offset = 0; b.inputs['Scale'].default_value = 1; b.inputs['Brick Width'].default_value = size; b.inputs['Row Height'].default_value = size; b.inputs['Mortar Size'].default_value = .006
     b.inputs['Color1'].default_value = lin(c1); b.inputs['Color2'].default_value = lin(c2); b.inputs['Mortar'].default_value = lin(grout); t.links.new(g.outputs['Position'], b.inputs['Vector']); t.links.new(b.outputs['Color'], n['Principled BSDF'].inputs['Base Color']); return m
@@ -43,7 +47,7 @@ seat = mat('seat', '#1d5c93', .35); step = noisy(mat('step', rough=.85), '#6d737
 # ── 観客席 ──
 def crowd():
     M = 'macrodetails/'; people = []
-    for i in range(14):
+    for i in range(20):
         g = ['female', 'male'][i % 2]; age = ['young', 'young', 'old'][i % 3]; race = ['caucasian', 'asian', 'african', 'asian', 'caucasian'][i % 5]; wt = ['averageweight', 'maxweight', 'averageweight', 'minweight'][i % 4]
         v, J = shape({f'{M}{race}-{g}-{age}': 1, f'{M}universal-{g}-{age}-averagemuscle-averageweight': .6, f'{M}universal-{g}-{age}-averagemuscle-{wt}': .4}, 1.62 + .12 * (i % 2) + .05 * rng.random()); P = pivots(J)
         T = tris('body'); nr = normals(v, T); W = W0; bi = BONES.index
@@ -51,7 +55,8 @@ def crowd():
         # 座った姿勢
         def rz(a): a = math.radians(a); c, s = math.cos(a), math.sin(a); return np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]])
         def ry(a): a = math.radians(a); c, s = math.cos(a), math.sin(a); return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
-        lean = rng.uniform(-6, 24); clapping = i % 4 == 1; R = {}; pos = {}; par = {}
+        def rx(a): a = math.radians(a); c, s = math.cos(a), math.sin(a); return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
+        lean = rng.uniform(-4, 26); clapping = i % 5 == 1; phone = i % 7 == 3; up = -58 if phone else -34 if clapping else rng.uniform(-22, 2); fore = -128 if phone else -84 if clapping else rng.uniform(-66, -40); inn = 34 if phone else 46 if clapping else rng.uniform(22, 48); R = {}; pos = {}; par = {}
         for b in BONES:
             s = b[-2:]; sg = -1 if s == '_l' else 1
             par[b] = {'pelvis': None, 'spine_01': 'pelvis', 'spine_02': 'spine_01', 'spine_03': 'spine_02', 'neck_01': 'spine_03', 'head': 'neck_01', 'clavicle': 'spine_03', 'upperarm': 'clavicle' + s, 'lowerarm': 'upperarm' + s, 'hand': 'lowerarm' + s, 'fing': 'hand' + s, 'thigh': 'pelvis', 'calf': 'thigh' + s, 'foot': 'calf' + s, 'ball': 'foot' + s}.get(b, None) if b in ('pelvis', 'spine_01', 'spine_02', 'spine_03', 'neck_01', 'head') else {'clavicle': 'spine_03', 'upperarm': 'clavicle' + s, 'lowerarm': 'upperarm' + s, 'hand': 'lowerarm' + s, 'fing': 'hand' + s, 'thigh': 'pelvis', 'calf': 'thigh' + s, 'foot': 'calf' + s, 'ball': 'foot' + s}[b[:-2]]
@@ -59,8 +64,8 @@ def crowd():
             if b == 'head': base = rz(-6) @ ry(rng.uniform(-22, 22))
             if b.startswith('thigh'): base = rz(-84) @ ry(sg * -4)
             if b.startswith(('calf', 'foot', 'ball')): base = rz(6)
-            if b.startswith('upperarm'): base = rz(lean - (38 if clapping else 18)) @ ry(sg * 25)
-            if b.startswith(('lowerarm', 'hand', 'fing')): base = rz(-62 if clapping else -28) @ ry(sg * (58 if clapping else 40))
+            if b.startswith('upperarm'): base = rz(up) @ rx(sg * 31)
+            if b.startswith(('lowerarm', 'hand', 'fing')): base = ry(sg * inn) @ rz(fore) @ rx(sg * 34)
             R[b] = base; k = bi(b); pos[b] = P[k] if par[b] is None else pos[par[b]] + R[par[b]] @ (P[k] - P[bi(par[b])])
         q = np.zeros_like(v)
         for k, b in enumerate(BONES): q += W[:, k:k + 1] * ((v - P[k]) @ R[b].T + pos[b])
@@ -111,9 +116,9 @@ def roof():
     for x in np.arange(-X + 1.2, X, 5):
         for y in (17.6, 19.4): pipe((x, y, -28), (x, y, 14), .09, tr)
         for i, z in enumerate(np.arange(-28, 14, 1.4)): pipe((x, 17.6 if i % 2 else 19.4, z), (x, 19.4 if i % 2 else 17.6, z + 1.4), .045, tr)
-    lamp = mat('lamp', '#fff4e2', .5, 0, 75)
+    lamp = mat('lamp', '#fff4e2', .5, 0, 100); dim = mat('dim', '#ffe9cf', .5, 0, 15)   # 客席の上は暗め、プールの上は明るめ
     for x in np.arange(-X + 3.7, X, 5):
-        for z in np.arange(-24, 13, 4.6): box(x - .16, x + .16, 17.3, 17.36, z - 1.0, z + 1.0, lamp); box(x - .22, x + .22, 17.37, 17.5, z - 1.05, z + 1.05, dark)
+        for z in np.arange(-24, 13, 4.6): box(x - .16, x + .16, 17.3, 17.36, z - 1.0, z + 1.0, lamp if z > -15 else dim); box(x - .22, x + .22, 17.37, 17.5, z - 1.05, z + 1.05, dark)
 def pool():
     # 光の照り返しのための水面と、底
     w = mat('water', '#0f6fa6', .12); box(-3, X, -.3, -.12, -8, 14, w)
@@ -121,7 +126,7 @@ def deckobj():
     m = tiled(mat('deck', rough=.35), '#b9c3c6', '#a9b4b8', '#7d878b', .3); edge = tiled(mat('edge', rough=.3), '#1a68a8', '#1f74b8', '#c8d2d6', .15)
     box(-X, -3.25, -.6, .12, -17.02, 14, m); box(-3.25, X, -.6, .12, -17.02, -8.25, m); box(-3.25, -3, -.6, .125, -8.25, 14, edge); box(-3, X, -.6, .125, -8.25, -8, edge)
 def tower():
-    big, rest = [], []; top = noisy(mat('grip', rough=.9), '#2c6f95', '#357ea6', 9, 8); conc2 = noisy(mat('conc2', rough=.6), '#c7cbcb', '#dcdfde', 1.6, 10); red = mat('red', '#c4281c', .5)
+    big, rest = [], []; top = grit(mat('grip', rough=.9), '#2a5f7f', '#3a7697', 1.1, '#17394e', 130, .5); conc2 = grit(mat('conc2', rough=.6), '#a9aeae', '#d4d7d5', 1.5, '#8e9392', 95, .22); red = mat('red', '#c4281c', .5)
     for y, x in [(10, 0), (7.5, -1.5), (5, -1.1), (3, -1.8)]:
         L = big if y == 10 else rest; L.append(box(-6.4, x, y - .26, y - .012, -1.35, 1.35, conc2, .03)); L.append(box(-6.36, x - .03, y - .014, y, -1.3, 1.3, top)); L.append(box(x - .09, x - .02, y, y + .004, -1.3, 1.3, white))
         L.append(box(-6.2, x - .5, y - .5, y - .26, -.95, -.6, conc2, .02)); L.append(box(-6.2, x - .5, y - .5, y - .26, .6, .95, conc2, .02))
@@ -146,15 +151,24 @@ S.render.engine = 'CYCLES'; c = S.cycles; c.device = 'CPU'; c.samples = spp; c.u
 S.view_settings.view_transform = 'AgX'; S.view_settings.look = 'AgX - Medium High Contrast'; S.view_settings.exposure = .12; S.render.image_settings.file_format = 'PNG'
 def hide(objs, h=True):
     for o in objs: o.hide_render = h
-def shot(name, w, h, loc, typ='PERSP', rot=(math.pi / 2, 0, 0), **k):
+def lens(name, r):
+    # レンズのぼけと光のにじみを、明るさを丸める前の値で計算する。明るい灯りが、写真のように丸くにじむ
+    from scipy.signal import fftconvolve; from scipy.ndimage import gaussian_filter
+    im = bpy.data.images.load(f'{out}/{name}.exr'); w, h = im.size; a = np.empty(w * h * 4, 'f4'); im.pixels.foreach_get(a); a = np.minimum(a.reshape(h, w, 4), 40); r = r * w; n = int(r) + 1; y, x = np.mgrid[-n:n + 1, -n:n + 1]; k = np.clip(r + .5 - np.hypot(x, y), 0, 1); k /= k.sum(); pad = 80
+    for c_ in range(3):
+        q = np.pad(a[..., c_], pad, mode='edge'); q = fftconvolve(q, k, mode='same'); hi = np.minimum(np.maximum(q - 1, 0), 12); q = q + gaussian_filter(hi, 9) * .05 + gaussian_filter(hi, 34) * .05; a[..., c_] = np.maximum(q, 0)[pad:-pad, pad:-pad]
+    o = bpy.data.images.new(name + 'b', w, h, float_buffer=True); o.colorspace_settings.name = im.colorspace_settings.name; o.pixels.foreach_set(a.ravel()); S.render.image_settings.file_format = 'PNG'; o.save_render(f'{out}/{name}.png', scene=S)
+def shot(name, w, h, loc, typ='PERSP', rot=(math.pi / 2, 0, 0), exr=False, **k):
+    S.render.image_settings.file_format = 'OPEN_EXR' if exr else 'PNG'
     cd = bpy.data.cameras.new(name); cd.type = typ
     for a, b in k.items(): setattr(cd, a, b)
-    o = bpy.data.objects.new(name, cd); o.location = loc; o.rotation_euler = rot; col.objects.link(o); S.camera = o; S.render.resolution_x = int(w * scale); S.render.resolution_y = int(h * scale); S.render.filepath = f'{out}/{name}.png'; bpy.ops.render.render(write_still=True)
+    o = bpy.data.objects.new(name, cd); o.location = loc; o.rotation_euler = rot; col.objects.link(o); S.camera = o; S.render.resolution_x = int(w * scale); S.render.resolution_y = int(h * scale); S.render.filepath = f'{out}/{name}.' + ('exr' if exr else 'png'); bpy.ops.render.render(write_still=True)
 if what in ('plate', 'all'):
     # 観客席側の1枚。横44m・縦22mの板に貼る。目の位置は水面近くの高さ
-    hide(BIG + REST); D_ = 25.; eye = (1.5, 3.2); shot('plate', 2048, 1024, B(eye[0], eye[1], D_ - 17), sensor_width=36, lens=36 * D_ / 44, shift_x=(0 - eye[0]) / 44, shift_y=(11 - eye[1]) / 44, clip_end=200); hide(BIG + REST, False)
+    hide(BIG + REST); D_ = 25.; eye = (1.5, 3.2); shot('plate', 2048, 1024, B(eye[0], eye[1], D_ - 17), sensor_width=36, lens=36 * D_ / 44, shift_x=(0 - eye[0]) / 44, shift_y=(11 - eye[1]) / 44, clip_end=200, exr=True); lens('plate', .0019); hide(BIG + REST, False)
 if what in ('env', 'all'):
-    hide(BIG + REST); shot('env', 512, 256, B(2, 5, 1.5), 'PANO', panorama_type='EQUIRECTANGULAR'); hide(BIG + REST, False)
+    hide(BIG + REST); shot('env', 512, 256, B(2, 5, 1.5), 'PANO', exr=True, panorama_type='EQUIRECTANGULAR')
+    im = bpy.data.images.load(f'{out}/env.exr'); a = np.array(im.pixels[:]).reshape(im.size[1], im.size[0], 4)[::-1, :, :3]; a = a[:a.shape[0] // 2 * 2].reshape(a.shape[0] // 2, 2, a.shape[1] // 2, 2, 3).mean((1, 3)); Image.fromarray((np.clip(a / 24, 0, 1) ** .25 * 255).astype('u1')).save(f'{out}/env_hdr.png')   # 明るさを4乗根で8bitに詰める; hide(BIG + REST, False)
 if what in ('deck', 'all'):
     ceil = [o for o in col.objects if o.location.length == 0 and o.data and len(o.data.vertices) and min(v.co.z for v in o.data.vertices) > 15]
     for o in ceil: o.visible_camera = False
@@ -164,7 +178,7 @@ if what in ('deck', 'all'):
     for o in o_ + ceil: o.visible_camera = True
 if what in ('set', 'all'):
     meta, blob = {}, b''
-    for name, objs, size in (('big', BIG, 1024), ('rest', REST, 1024)):
+    for name, objs, size in (('big', BIG, 2048), ('rest', REST, 1024)):
         bpy.ops.object.select_all(action='DESELECT')
         for o in objs: o.select_set(True)
         bpy.context.view_layer.objects.active = objs[0]; bpy.ops.object.convert(target='MESH'); bpy.ops.object.join(); o = bpy.context.view_layer.objects.active

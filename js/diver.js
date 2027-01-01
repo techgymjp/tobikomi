@@ -3,50 +3,50 @@ import * as T from '../vendor/three.module.min.js';
 import { clamp } from './sim.js';
 const R = Math.PI / 180, V = (a) => new T.Vector3(a[0], a[1], a[2]), Z = new T.Vector3(0, 0, 1), X = new T.Vector3(1, 0, 0);
 
-const SKIN_V = `attribute vec4 aBone;attribute vec4 aW;uniform vec4 uD[48];varying vec3 vRest;varying float vHair;
+const SKIN_V = `attribute vec4 aBone;attribute vec4 aW;uniform vec4 uD[48];varying float vHair;
 vec4 gQ,gT;
 void bones(){ivec4 b=ivec4(aBone+.5)*2;vec4 q=uD[b.x],s;gQ=q*aW.x;gT=uD[b.x+1]*aW.x;
 s=uD[b.y];float k=dot(q,s)<0.?-aW.y:aW.y;gQ+=s*k;gT+=uD[b.y+1]*k;s=uD[b.z];k=dot(q,s)<0.?-aW.z:aW.z;gQ+=s*k;gT+=uD[b.z+1]*k;s=uD[b.w];k=dot(q,s)<0.?-aW.w:aW.w;gQ+=s*k;gT+=uD[b.w+1]*k;float l=1./length(gQ);gQ*=l;gT*=l;}
 vec3 rot(vec3 v){return v+2.*cross(gQ.xyz,cross(gQ.xyz,v)+gQ.w*v);}
 vec3 pos(vec3 v){return rot(v)+2.*(gQ.w*gT.xyz-gT.w*gQ.xyz+cross(gQ.xyz,gT.xyz));}`;
 
-export async function loadDiver(url, get) {
+export async function loadDiver(url, get, tex) {
   const [m, bin] = await Promise.all([get(url + 'diver.json', 'json'), get(url + 'diver.bin', 'arrayBuffer')]);
   const at = (k, A) => new A(bin, m.sections[k][0], m.sections[k][1] / A.BYTES_PER_ELEMENT), g = new T.BufferGeometry();
   const q = at('position', Uint16Array), p = new Float32Array(q.length); for (let i = 0; i < q.length; i++) p[i] = q[i] / 65535 * m.size + m.lo[i % 3];
   const c8 = at('color', Uint8Array), c = new Float32Array(c8.length); for (let i = 0; i < c.length; i++) c[i] = i % 4 === 3 ? c8[i] / 255 : (c8[i] / 255) ** 2.2;
   g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setAttribute('normal', new T.BufferAttribute(at('normal', Int8Array), 3, true)); g.setAttribute('color', new T.BufferAttribute(c, 4));
-  g.setAttribute('aBone', new T.BufferAttribute(at('bone', Uint8Array), 4)); g.setAttribute('aW', new T.BufferAttribute(at('weight', Uint8Array), 4, true)); g.setIndex(new T.BufferAttribute(at('index', Uint16Array), 1));
+  g.setAttribute('uv', new T.BufferAttribute(at('uv', Uint16Array), 2, true)); g.setAttribute('aBone', new T.BufferAttribute(at('bone', Uint8Array), 4)); g.setAttribute('aW', new T.BufferAttribute(at('weight', Uint8Array), 4, true)); g.setIndex(new T.BufferAttribute(at('index', Uint16Array), 1));
 
-  const data = Array.from({ length: 48 }, () => new T.Vector4()), uD = { value: data }, uWet = { value: 0 }, uUnder = { value: 0 };
-  const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: .46, metalness: 0, envMapIntensity: .9 });
+  const data = Array.from({ length: 48 }, () => new T.Vector4()), uD = { value: data }, uWet = { value: 0 };
+  const mat = new T.MeshStandardMaterial({ vertexColors: true, map: tex.skin, bumpMap: tex.body, bumpScale: .55, roughnessMap: tex.body, roughness: 1, metalness: 0 });
+  const uT = { value: 0 }, tWater = { value: tex.water };
   mat.onBeforeCompile = s => {
-    s.uniforms.uD = uD; s.uniforms.uWet = uWet;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + SKIN_V).replace('#include <beginnormal_vertex>', 'bones();vec3 objectNormal=rot(normal);').replace('#include <begin_vertex>', 'vec3 transformed=pos(position);vRest=position;vHair=color.a;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vRest;varying float vHair;uniform float uWet;float gSuit,gHair;
-float h3(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
-float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+1.),f.x),f.y),f.z);}
-// 競技用の水着の範囲。体を伸ばして立った時の位置で決める
-float suit(vec3 p){float z=abs(p.z);float leg=p.y-(${m.crotch.toFixed(3)}+max(0.,z-.02)*1.05);float front=step(0.,p.x);
-float neck=mix(1.215+z*.5+smoothstep(.05,.1,z)*.12,1.255-z*.2+smoothstep(.045,.075,z)*.16,front);float arm=.150-smoothstep(1.17,1.29,p.y)*.052-z;
-float strap=min(min(.021-abs(z-.083),p.y-1.2),1.375-p.y);return min(leg,max(min(neck-p.y,arm),strap));}`)
-      .replace('#include <color_fragment>', `diffuseColor.rgb*=vColor.rgb;
-float w=fwidth(vRest.y)+.0006;gSuit=smoothstep(-w,w,suit(vRest))*step(vHair,.3);
-float grain=n3(vRest*38.)*.5+n3(vRest*150.)*.5;diffuseColor.rgb*=.93+.14*grain;
-vec3 cl=mix(vec3(.46,.018,.022),vec3(.012,.026,.085),smoothstep(.0,.004,abs(vRest.z)-.082+.05*smoothstep(.9,1.15,vRest.y)));
-float pipe=1.-smoothstep(.003,.0045,abs(abs(vRest.z)-.082+.05*smoothstep(.9,1.15,vRest.y)));cl=mix(cl,vec3(.75),pipe*.85);
-diffuseColor.rgb=mix(diffuseColor.rgb,cl,gSuit);
-gHair=smoothstep(.42,.58,vHair+(n3(vRest*vec3(90.,240.,240.))-.5)*.16);
-float st=n3(vec3(atan(vRest.y-1.6,vRest.z)*26.,vRest.x*9.,1.));diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.009,.006,.005),vec3(.05,.03,.02),st*st),gHair);
-float edge=smoothstep(.0,.007,abs(suit(vRest)));diffuseColor.rgb*=mix(1.,.72+.28*edge,1.-gHair);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(mix(mix(.5,.17,uWet),.4,gSuit)+.12*(n3(vRest*60.)-.5),.34,gHair);')
+    Object.assign(s.uniforms, { uD, uWet, uT, tWater });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + SKIN_V + 'varying vec3 vW3;').replace('#include <beginnormal_vertex>', 'bones();vec3 objectNormal=rot(normal);').replace('#include <begin_vertex>', 'vec3 transformed=pos(position);vHair=color.a;vW3=(modelMatrix*vec4(transformed,1.)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHair;varying vec3 vW3;uniform float uWet,uT;uniform sampler2D tWater;float gSkin,gAO,gSub;')
+      // aHair=1の所（目とおだんご）は、画像でなく点の色を使う
+      .replace('#include <map_fragment>', 'vec4 sk=texture2D(map,vMapUv);diffuseColor.rgb=mix(sk.rgb,vColor.rgb,step(.5,vHair));gSkin=smoothstep(.33,.46,diffuseColor.r)*step(vHair,.5);').replace('#include <color_fragment>', '')
+      .replace('#include <roughnessmap_fragment>', `vec4 tr=texture2D(roughnessMap,vRoughnessMapUv);gAO=mix(tr.b,1.,step(.5,vHair));gSub=smoothstep(.02,-.05,vW3.y);
+float wetN=texture2D(tWater,vMapUv*3.).r;float roughnessFactor=mix(mix(tr.g,.25,step(.5,vHair)),mix(.14,.32,wetN),uWet*.8);diffuseColor.rgb*=mix(1.,.86,uWet)*mix(vec3(1.),vec3(.95,.72,.66)+vec3(.05,.28,.34)*gAO,gSkin)*(.45+.55*gAO);`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-float ndv=saturate(dot(geometryNormal,geometryViewDir));reflectedLight.indirectDiffuse+=(1.-gHair)*(1.-gSuit)*diffuseColor.rgb*vec3(.20,.065,.035)*(.3+pow(1.-ndv,2.));`);
+#if NUM_DIR_LIGHTS>0
+// 肌の中で光が広がり、影との境目がほんのり赤くなる
+float nl=dot(geometryNormal,directionalLights[0].direction);float wrap=(smoothstep(-.45,.55,nl)-smoothstep(-.05,.75,nl));reflectedLight.directDiffuse+=gSkin*diffuseColor.rgb*vec3(.55,.13,.06)*wrap*directionalLights[0].color*.16;
+#endif
+reflectedLight.indirectDiffuse*=gAO;reflectedLight.indirectSpecular*=mix(1.,gAO,.8);
+// 水の中では、揺れる光の網目が体に映る
+if(gSub>0.){vec2 q=vW3.xz+vW3.y*vec2(.35,.5);float ca=min(texture2D(tWater,q*.42+uT*vec2(.03,-.02)).b,texture2D(tWater,q.yx*.36-uT*vec2(.025,.03)).b);reflectedLight.directDiffuse*=1.+gSub*(pow(ca,1.5)*5.-.55);}`)
+      .replace('#include <opaque_fragment>', `float deep=max(0.,-vW3.y);outgoingLight=mix(outgoingLight,outgoingLight*exp(-(deep*.9+.5)*vec3(.20,.075,.04))+vec3(.0,.018,.034)*(1.+deep),gSub);\n#include <opaque_fragment>`);
   };
   const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
   depth.onBeforeCompile = s => { s.uniforms.uD = uD; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + SKIN_V).replace('#include <begin_vertex>', 'bones();vec3 transformed=pos(position);'); };
   const mesh = new T.Mesh(g, mat); mesh.customDepthMaterial = depth; mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true;
+  // 水面に映る姿。上下を返して描き、水面を通して見える所だけを、角度に応じた濃さで重ねる
+  const mirror = new T.Mesh(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.BackSide, uniforms: { uD, uT, tWater, map: { value: tex.skin } },
+    vertexShader: SKIN_V + 'attribute vec4 color;uniform float uT;varying vec3 vP,vN,vC;varying vec2 vU;void main(){bones();vec4 w=modelMatrix*vec4(pos(position),1.);vN=mat3(modelMatrix)*rot(normal);vHair=color.a;vC=color.rgb;vU=uv;w.x+=(sin(w.y*9.+uT*3.1)*.022+sin(w.y*23.-uT*4.3)*.010)*clamp(w.y*.8+.2,0.,1.);w.y=-w.y;vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}',
+    fragmentShader: 'varying vec3 vP,vN,vC;varying vec2 vU;varying float vHair;uniform sampler2D map,tWater;uniform float uT;void main(){if(vP.y>0.)discard;vec3 c=cameraPosition;vec3 p=mix(c,vP,c.y/(c.y-vP.y));if(p.z>.88||p.z<-8.||p.x<-3.)discard;vec3 v=normalize(p-c);vec2 s=texture2D(tWater,p.xz*.41+vec2(-uT*.03,uT*.021)).rg-.5;float f=.03+.97*pow(1.-clamp(-v.y+s.y*.35,0.,1.),5.);vec3 k=mix(texture2D(map,vU).rgb,vC,step(.5,vHair))*(.45+.5*max(0.,normalize(vN).y)+.25*max(0.,normalize(vN).z));gl_FragColor=vec4(k,clamp(f*1.5,0.,.85)*smoothstep(-.55,.2,s.x+.35));\n#include <colorspace_fragment>\n}' }));
+  mirror.frustumCulled = false; mirror.renderOrder = 2.5; mesh.mirror = mirror;
 
   // 骨を置く
   const id = Object.fromEntries(m.bones.map((b, i) => [b, i])), P = m.pivots.map(V), rot = m.bones.map(() => new T.Quaternion()), at3 = P.map(p => p.clone());
@@ -57,15 +57,15 @@ float ndv=saturate(dot(geometryNormal,geometryViewDir));reflectedLight.indirectD
   const put = (b, par) => { const i = id[b], j = id[par]; at3[i].copy(P[i]).sub(P[j]).applyQuaternion(rot[j]).add(at3[j]); };
   // 体の軸の傾きaを土台に、骨を目標の向きへ最短で回す
   const aim = (b, a, dx, dy, z) => { lean(q1, a); const s = clamp(z, -.95, .95), c = Math.sqrt(1 - s * s), l = Math.hypot(dx, dy) || 1; v1.set(dx / l * c, dy / l * c, s).applyQuaternion(q2.copy(q1).invert()); rot[id[b]].setFromUnitVectors(d0[b][0], v1).premultiply(q1); };
-  mesh.update = (sk, pose, angle, x, y, join, wet) => {
-    mesh.position.set(x, y, 0); mesh.rotation.z = -angle * R; uWet.value = wet;
+  mesh.update = (sk, pose, angle, x, y, join, wet, time = 0, calm = 0) => {
+    mesh.position.set(x, y, 0); mesh.rotation.z = -angle * R; mirror.position.copy(mesh.position); mirror.rotation.z = mesh.rotation.z; uT.value = time; const breath = Math.sin(time * 1.7) * calm; uWet.value = wet;
     const c = pose.curl, over = clamp((pose.arm - 95) / 80, 0, 1) * (pose.elbow > -40 ? 1 : 0), tk = clamp((pose.knee - 20) / 110, 0, 1), dir = n => [sk[n].b[0] - sk[n].a[0], sk[n].b[1] - sk[n].a[1]];
     const pv = -pose.hip * .16; lean(rot[id.pelvis], pv + c * .1); v1.set(P[0].x - hipX, P[0].y - hipY, 0).applyQuaternion(rot[0]); at3[0].set(sk.thigh.a[0], sk.thigh.a[1], 0).add(v1);
-    lean(rot[id.spine_01], c * .3 + pv * .6); put('spine_01', 'pelvis'); lean(rot[id.spine_02], c * .65 + pv * .2); put('spine_02', 'spine_01'); lean(rot[id.spine_03], c); put('spine_03', 'spine_02');
-    lean(rot[id.neck_01], c + pose.neck * .5); put('neck_01', 'spine_03'); lean(rot[id.head], c + pose.neck); put('head', 'neck_01');
+    lean(rot[id.spine_01], c * .3 + pv * .6); put('spine_01', 'pelvis'); lean(rot[id.spine_02], c * .65 + pv * .2); put('spine_02', 'spine_01'); lean(rot[id.spine_03], c - breath * .8); put('spine_03', 'spine_02');
+    lean(rot[id.neck_01], c + pose.neck * .5); put('neck_01', 'spine_03'); lean(rot[id.head], c + pose.neck + breath * .5 + calm * Math.sin(time * .6) * 1.5); put('head', 'neck_01');
     for (const s of ['_l', '_r']) {
       const g = s === '_l' ? -1 : 1, zz = b => at3[id[b + s]].z * g, side = (b, to) => (to - zz(b)) / d0[b + s][1] * g;
-      q1.setFromAxisAngle(X, g * over * 30 * R); rot[id['clavicle' + s]].copy(rot[id.spine_03]).multiply(q1); put('clavicle' + s, 'spine_03'); put('upperarm' + s, 'clavicle' + s);
+      q1.setFromAxisAngle(X, g * (over * 30 + breath * 1.3) * R); rot[id['clavicle' + s]].copy(rot[id.spine_03]).multiply(q1); put('clavicle' + s, 'spine_03'); put('upperarm' + s, 'clavicle' + s);
       const open = 1 - join, e = tk * (1 - over), elbow = .185 + over * (-.065 + .1 * open) + e * .03, wrist = .2 + over * (-.165 + .17 * open) - e * .07;
       aim('upperarm' + s, c, ...dir('uarm'), side('upperarm', elbow)); put('lowerarm' + s, 'upperarm' + s);
       aim('lowerarm' + s, c, ...dir('farm'), side('lowerarm', wrist)); put('hand' + s, 'lowerarm' + s);
