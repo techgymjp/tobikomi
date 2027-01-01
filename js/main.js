@@ -252,7 +252,7 @@ function advance(dt) {
   }
 }
 // 確認と、紹介画像を作る時に使う入口
-/* @web-only */ if (q.has('test')) window.game = { opt, fake() { twin = firstDive = dive; show(); }, get twin() { return twin; }, get marks() { return marks; }, get shot() { return shot; }, get shotFile() { return shotFile; }, get dive() { return dive; }, set dive(d) { dive = d; }, advance, get view() { return view; }, go, entered, start, C, get since() { return since; }, set since(s) { since = s; }, get wall() { return wall; } };
+/* @web-only */ if (q.has('test')) window.game = { opt, fake() { twin = firstDive = dive; show(); }, again: show, second() { firstDive = dive; start(); }, get twin() { return twin; }, get marks() { return marks; }, get shot() { return shot; }, get shotFile() { return shotFile; }, get dive() { return dive; }, set dive(d) { dive = d; }, advance, get view() { return view; }, go, entered, start, C, get since() { return since; }, set since(s) { since = s; }, get wall() { return wall; } };
 
 // ── 読み込み：音と絵がすべてそろってから始められる ──
 const part = [0, 0], bar = (i, p) => { part[i] = p; $('play').style.setProperty('--p', part[0] * .7 + part[1] * .3); };
