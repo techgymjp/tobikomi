@@ -6,7 +6,7 @@ const LOC = { ja: 'ja_JP', en: 'en_US', es: 'es_ES', pt: 'pt_BR', de: 'de_DE', f
 const ver = Date.now().toString(36);
 const li = n => `<li><div><h3 data-t="s${n}t"></h3><p data-t="s${n}"></p></div></li>`;
 for (const l of LANGS) {
-  const t = text(l), b = l === 'ja' ? '' : '../', title = esc(l === 'ja' ? '高飛び込み：水しぶきを消す10m飛込ゲーム' : `${t.title} – ${t.sub}`), d = esc(t.desc), img = `${SITE}og/${l}.jpg?3`;
+  const t = text(l), b = l === 'ja' ? '' : '../', title = esc(l === 'ja' ? '高飛び込み：水しぶきを消す10m飛込ゲーム' : `${t.title} – ${t.sub}`), d = esc(t.desc), img = `${SITE}og/${l}.jpg?4`;
   const html = `<!DOCTYPE html>
 <html lang="${l}" dir="${RTL.includes(l) ? 'rtl' : 'ltr'}"${l === 'ja' ? '' : ` data-page="${l}"`}>
 <head>

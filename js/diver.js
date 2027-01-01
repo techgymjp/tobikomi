@@ -57,13 +57,17 @@ if(gSub>0.){vec2 q=vW3.xz+vW3.y*vec2(.35,.5);float ca=min(texture2D(tWater,q*.42
   const put = (b, par) => { const i = id[b], j = id[par]; at3[i].copy(P[i]).sub(P[j]).applyQuaternion(rot[j]).add(at3[j]); };
   // 体の軸の傾きaを土台に、骨を目標の向きへ最短で回す
   const aim = (b, a, dx, dy, z) => { lean(q1, a); const s = clamp(z, -.95, .95), c = Math.sqrt(1 - s * s), l = Math.hypot(dx, dy) || 1; v1.set(dx / l * c, dy / l * c, s).applyQuaternion(q2.copy(q1).invert()); rot[id[b]].setFromUnitVectors(d0[b][0], v1).premultiply(q1); };
+  const swing = ([x, y], a) => { const c = Math.cos(a * R), s = Math.sin(a * R); return [x * c - y * s, x * s + y * c]; };
   mesh.update = (sk, pose, angle, x, y, join, wet, time = 0, calm = 0) => {
-    mesh.position.set(x, y, 0); mesh.rotation.z = -angle * R; mirror.position.copy(mesh.position); mirror.rotation.z = mesh.rotation.z; uT.value = time; const breath = Math.sin(time * 1.7) * calm; uWet.value = wet;
-    const c = pose.curl, over = clamp((pose.arm - 95) / 80, 0, 1) * (pose.elbow > -40 ? 1 : 0), tk = clamp((pose.knee - 20) / 110, 0, 1), dir = n => [sk[n].b[0] - sk[n].a[0], sk[n].b[1] - sk[n].a[1]];
+    mesh.position.set(x, y, 0); mesh.rotation.z = -angle * R; const sway = (Math.sin(time * .9) * .35 + Math.sin(time * 1.63 + 1) * .2) * calm * R; mesh.rotation.z -= sway; mesh.position.x += sway * .95; mirror.position.copy(mesh.position); mirror.rotation.z = mesh.rotation.z; uT.value = time; const breath = Math.sin(time * 1.7) * calm; uWet.value = wet;
+    const c = pose.curl, over = clamp((pose.arm - 95) / 80, 0, 1) * clamp((pose.elbow + 70) / 50, 0, 1), tk = clamp((pose.knee - 20) / 110, 0, 1);
     const pv = -pose.hip * .16; lean(rot[id.pelvis], pv + c * .1); v1.set(P[0].x - hipX, P[0].y - hipY, 0).applyQuaternion(rot[0]); at3[0].set(sk.thigh.a[0], sk.thigh.a[1], 0).add(v1);
     lean(rot[id.spine_01], c * .3 + pv * .6); put('spine_01', 'pelvis'); lean(rot[id.spine_02], c * .65 + pv * .2); put('spine_02', 'spine_01'); lean(rot[id.spine_03], c - breath * .8); put('spine_03', 'spine_02');
     lean(rot[id.neck_01], c + pose.neck * .5); put('neck_01', 'spine_03'); lean(rot[id.head], c + pose.neck + breath * .5 + calm * Math.sin(time * .6) * 1.5); put('head', 'neck_01');
+    // 左右をわずかにずらす。立つ・丸まる・水中では大きく、伸びた時はほぼそろえる
+    const loose = clamp(calm * .8 + tk + (1 - over) * .5, .12, 1), un = k => Math.sin(time * 1.1 + k) * .8 + (k % 2 ? 1 : -1) * 1.6;
     for (const s of ['_l', '_r']) {
+      const dir = n => { const q = [sk[n].b[0] - sk[n].a[0], sk[n].b[1] - sk[n].a[1]], i = ['uarm', 'farm', 'hand', 'thigh', 'shin'].indexOf(n); return i < 0 || (pose.foot > 40 && i > 2) ? q : swing(q, (s === '_l' ? 1 : -1) * loose * un(i) * (i < 3 ? 1 : .8)); };
       const g = s === '_l' ? -1 : 1, zz = b => at3[id[b + s]].z * g, side = (b, to) => (to - zz(b)) / d0[b + s][1] * g;
       q1.setFromAxisAngle(X, g * (over * 30 + breath * 1.3) * R); rot[id['clavicle' + s]].copy(rot[id.spine_03]).multiply(q1); put('clavicle' + s, 'spine_03'); put('upperarm' + s, 'clavicle' + s);
       const open = 1 - join, e = tk * (1 - over), elbow = .185 + over * (-.065 + .1 * open) + e * .03, wrist = .2 + over * (-.165 + .17 * open) - e * .07;
@@ -71,10 +75,10 @@ if(gSub>0.){vec2 q=vW3.xz+vW3.y*vec2(.35,.5);float ca=min(texture2D(tWater,q*.42
       aim('lowerarm' + s, c, ...dir('farm'), side('lowerarm', wrist)); put('hand' + s, 'lowerarm' + s);
       aim('hand' + s, c, ...dir('hand'), over * open * .15 * g - e * .5 * g);
       if (join * over > 0) { q1.setFromAxisAngle(X, -g * 82 * R * join * over); rot[id['hand' + s]].premultiply(q1); }   // 手首を返し、手のひらを水面へ平らに向ける
-      put('fing' + s, 'hand' + s); rot[id['fing' + s]].copy(rot[id['hand' + s]]);
-      const st = pose.foot > 40 ? 1 : 0, kz = .062 + tk * .045, az = .05 + tk * .03;
+      put('fing' + s, 'hand' + s); q1.setFromAxisAngle(Z, (1 - over) * (16 + tk * 26) * R); rot[id['fing' + s]].copy(rot[id['hand' + s]]).multiply(q1);   // 力を抜いた指、すねをつかむ指
+      const kz = .062 + tk * .045, az = .05 + tk * .03;
       put('thigh' + s, 'pelvis'); aim('thigh' + s, pv, ...dir('thigh'), side('thigh', kz)); put('calf' + s, 'thigh' + s); aim('calf' + s, 0, ...dir('shin'), side('calf', az)); put('foot' + s, 'calf' + s);
-      aim('foot' + s, 0, ...dir('foot'), g * .06); put('ball' + s, 'foot' + s); rot[id['ball' + s]].copy(rot[id['foot' + s]]); if (!st) { q1.setFromAxisAngle(Z, -22 * R); rot[id['ball' + s]].multiply(q1); }
+      aim('foot' + s, 0, ...dir('foot'), g * .06); put('ball' + s, 'foot' + s); rot[id['ball' + s]].copy(rot[id['foot' + s]]); q1.setFromAxisAngle(Z, pose.toe * R); rot[id['ball' + s]].multiply(q1);
     }
     for (let i = 0; i < P.length; i++) { const q = rot[i], t = v2.copy(P[i]).applyQuaternion(q).negate().add(at3[i]); data[i * 2].set(q.x, q.y, q.z, q.w); data[i * 2 + 1].set(.5 * (t.x * q.w + t.y * q.z - t.z * q.y), .5 * (-t.x * q.z + t.y * q.w + t.z * q.x), .5 * (t.x * q.y - t.y * q.x + t.z * q.w), -.5 * (t.x * q.x + t.y * q.y + t.z * q.z)); }
   };

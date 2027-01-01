@@ -47,24 +47,29 @@ document.querySelectorAll('#how li').forEach((li, i) => li.insertAdjacentHTML('a
 let view = null;
 let dive = new Dive(), at = 'title', since = null, wall = 0, shown = false, rate = speed, cheered = false;
 let best = parseInt(store.get('best')) || null;
-const go = s => { at = s; body.dataset.at = s; };
+// BGM：題名では普通に、構えの間は小さく。踏み切ったら消し、結果が出たら静かに戻す
+const BGM = { title: .5, how: .4, play: .26, result: .36 };
+const go = s => { at = s; body.dataset.at = s; snd.level('bgm', BGM[s], s === 'result' ? 1.2 : .6); };
 function reset() { dive = new Dive(); since = null; shown = cheered = false; rate = speed; finger = null; keyCrouch = 0; snd.level('under', 0); snd.level('wind', 0); snd.level('crowd', .5, .4); }
-function start() { snd.unlock(); snd.play('click'); store.set('seen', 1); reset(); go('play'); last = 0; }
+function start() { snd.unlock(); snd.play('click'); store.set('seen', 1); reset(); go('play'); last = drawn = 0; }
 $('play').onclick = () => { snd.unlock(); store.get('seen') ? start() : (snd.play('click'), go('how'), $('how').scrollTop = 0); };
 $('howBtn').onclick = () => { snd.unlock(); snd.play('click'); go('how'); $('how').scrollTop = 0; };
 $('howPlay').onclick = $('again').onclick = start;
 $('howBack').onclick = () => { snd.play('click'); go('title'); last = 0; };
 $('home').onclick = () => { snd.play('click'); reset(); go('title'); };
+go('title'); addEventListener('pointerup', () => { if (snd.ready() && !document.hidden) snd.unlock(); });      // どこに触れても曲が始まる
 let muted = store.get('mute') === '1'; const setMute = () => { snd.mute(muted); $('mute').classList.toggle('off', muted); $('mute').setAttribute('aria-pressed', muted); };
 $('mute').onclick = () => { muted = !muted; store.set('mute', muted ? '1' : '0'); setMute(); snd.unlock(); }; setMute();
 
 // ── 操作 ──
+// 指の時刻まで計算を進めてから操作を当てる。実際の速さでは、1コマ分のずれでも結果が変わるため
+function sync(ts) { if (at !== 'play' || !last || since !== null || !(ts > last) || ts - last > 50) return; const dt = (ts - last) / 1000; last = ts; advance(dt); }
 let finger = null, keyCrouch = 0, keyAt = 0; const keys = new Set();
 const crowdHush = () => snd.level('crowd', .06, .25);
-function jump(s) { dive.jump(s); snd.play('push', .8); snd.play('cheer', .22, 0, 1.05); snd.level('crowd', .03, .5); }
+function jump(s) { dive.jump(s); snd.level('bgm', 0, .12); snd.play('push', .8); snd.play('cheer', .22, 0, 1.05); snd.level('crowd', .03, .5); }
 const cv = $('c');
 cv.addEventListener('pointerdown', e => {
-  if (at !== 'play' || since !== null) return; e.preventDefault(); snd.unlock();
+  if (at !== 'play' || since !== null) return; e.preventDefault(); snd.unlock(); sync(e.timeStamp); if (since !== null) return;
   try { cv.setPointerCapture(e.pointerId); } catch {}
   const f = { id: e.pointerId, x: e.clientX, y: e.clientY, low: e.clientY, lowAt: e.timeStamp, t: e.timeStamp, steer0: dive.steerTo };
   if (dive.phase !== 'ready') f.act = dive.press();
@@ -84,7 +89,7 @@ cv.addEventListener('pointermove', e => {
 });
 function flick(f, now) { const v = f.rise / Math.max(16, now - f.lowAt) * 1000 / innerHeight; jump(.45 * Math.min(1, f.pull * 1.3) + .55 * clamp(v / .7, 0, 1)); f.wait = true; }
 function up(e) {
-  const f = finger; if (!f || f.id !== e.pointerId) return; finger = null; if (at !== 'play') return;
+  const f = finger; if (!f || f.id !== e.pointerId) return; if (at === 'play') sync(e.timeStamp); finger = null; if (at !== 'play') return;
   if (dive.phase === 'ready') { if (e.type === 'pointerup' && f.pull > .2 && f.rise > 10) flick(f, e.timeStamp); else dive.setCrouch(0); }
   else dive.release();
 }
@@ -93,11 +98,11 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape' && $('sheet').classList.contains('on')) return closeSheet();
   if (at === 'result' && e.code === 'Space' && !e.repeat && !$('sheet').classList.contains('on') && (e.target === body || e.target === $('again'))) { e.preventDefault(); return start(); }
   if (at !== 'play' || !['Space', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.code)) return;
-  e.preventDefault(); if (e.repeat) return; keys.add(e.code); snd.unlock();
+  e.preventDefault(); if (e.repeat) return; sync(e.timeStamp); keys.add(e.code); snd.unlock();
   if (e.code === 'ArrowUp' && dive.phase === 'ready' && keyCrouch > .2) jump(keyCrouch);
   if (e.code === 'Space' && dive.phase !== 'ready') dive.press();
 });
-addEventListener('keyup', e => { keys.delete(e.code); if (at !== 'play') return; if (e.code === 'ArrowDown' && dive.phase === 'ready' && keyCrouch > .2) jump(keyCrouch); if (e.code === 'Space') dive.release(); });
+addEventListener('keyup', e => { if (at !== 'play') return void keys.delete(e.code); sync(e.timeStamp); keys.delete(e.code); if (e.code === 'ArrowDown' && dive.phase === 'ready' && keyCrouch > .2) jump(keyCrouch); if (e.code === 'Space') dive.release(); });
 addEventListener('blur', () => { keys.clear(); if (finger) { finger = null; dive.phase === 'ready' ? dive.setCrouch(0) : dive.release(); } });
 
 // ── 入水 ──
@@ -138,11 +143,11 @@ $('copy').onclick = async () => {
 $('sheetClose').onclick = closeSheet; $('sheet').onclick = e => { if (e.target === $('sheet')) closeSheet(); };
 
 // ── 毎フレーム ──
-let last = 0, skip = 0;
+let last = 0, drawn = 0, skip = 0;
 function frame(now) {
   requestAnimationFrame(frame); if (at === 'how') return;
   if (at === 'title' && mobile && (skip ^= 1)) return;      // タイトルでは半分の回数だけ描いて、電池を節約する
-  const dt = last ? Math.min(.05, (now - last) / 1000) : 1 / 60; if (at === 'play' && last) view.measure((now - last) / 1000); last = now;
+  const dt = last ? clamp((now - last) / 1000, 0, .05) : 1 / 60; if (at === 'play' && drawn) view.measure((now - drawn) / 1000); last = Math.max(last, now); drawn = now;
   advance(dt); view.draw(dt, wall, dive, at === 'title' ? 'title' : 'play', since);
 }
 function advance(dt) {

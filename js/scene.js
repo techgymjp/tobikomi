@@ -105,7 +105,7 @@ gl_FragColor=vec4(c,uA*mix(.42,1.,clamp(f*1.6+foam,0.,1.))+step(.99,uA));` + END
     // since=水に入ってからの時間（なければnull）
     draw(dt, time, d, mode, since) {
       if (d.phase === 'ready') wet = 0; else if (d.phase === 'water') wet = 1;
-      diver.update(d.sk, d.pose, d.angle, d.x, d.y, d.join, wet, time, d.phase === 'ready' ? 1 - d.crouch : 0); diver.mirror.visible = d.y < 5 && d.y > -.9;
+      diver.update(d.sk, d.pose, d.face, d.x, d.y, d.join, wet, time, d.phase === 'ready' ? 1 - d.crouch : 0); diver.mirror.visible = d.y < 5 && d.y > -.9;
       key.target.position.set(d.x, d.y, 0); key.position.copy(key.target.position).add(sun);
       const wide = clamp((cam.aspect - .8) / .8, 0, 1);
       if (mode === 'title') { eyeTo.set(3.2 - wide * 1.2, 8.6 - wide, 16); lookTo.set(1.1 - wide * 1.1, 7.6 - wide * 1.6, 0); }

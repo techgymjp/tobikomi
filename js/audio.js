@@ -49,27 +49,30 @@ const MAKE = {
 };
 
 export async function load(progress) {
-  const names = Object.keys(MAKE);
-  if (!AC) { progress(1); return; }
+  const names = Object.keys(MAKE); if (!AC) { progress(1); return; }
   ctx = new AC({ latencyHint: 'interactive' });
   master = ctx.createGain(); master.gain.value = muted ? 0 : .9; master.connect(ctx.destination);
+  // BGMだけは、前もって作った曲（tools/assets/bgm.py）を読む。取れなくても、ほかの音で遊べる
+  const song = fetch(new URL('../data/bgm.mp3', import.meta.url)).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(a => new Promise((ok, no) => ctx.decodeAudioData(a, ok, no))).then(b => { buf.bgm = b; }).catch(() => {});
   for (let i = 0; i < names.length; i++) {
     const [sec, make, loop] = MAKE[names[i]], sr = 44100, n = Math.floor(sec * sr), f = make(sr);
     const b = ctx.createBuffer(1, n, sr), d = b.getChannelData(0);
     for (let j = 0; j < n; j++) d[j] = Math.max(-1, Math.min(1, f(j / sr)));
     if (loop) { const m = Math.floor(sr * .25); for (let j = 0; j < m; j++) { const k = j / m; d[j] = d[j] * k + d[n - m + j] * (1 - k); } b.loopEnd = (n - m) / sr; }
-    buf[names[i]] = b; progress((i + 1) / names.length);
+    buf[names[i]] = b; progress((i + 1) / (names.length + 1));
     await new Promise(r => setTimeout(r));
   }
+  await song; progress(1);
 }
 // 最初の操作で呼ぶ
 export function unlock() {
   if (!ctx) return;
   if (ctx.state !== 'running') ctx.resume().catch(() => {});
   if (loops.crowd) return;
-  for (const n of ['crowd', 'wind', 'under']) {
-    const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buf[n]; s.loop = true; s.loopEnd = buf[n].loopEnd; g.gain.value = 0;
-    s.connect(g).connect(master); s.start(); loops[n] = g;
+  for (const n of ['crowd', 'wind', 'under', 'bgm']) {
+    if (!buf[n]) continue;
+    const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buf[n]; s.loop = true; s.loopStart = n === 'bgm' ? .2 : 0; s.loopEnd = n === 'bgm' ? 40.2 : buf[n].loopEnd; g.gain.value = 0;
+    s.connect(g).connect(master); n === 'bgm' ? s.start(0, .2) : s.start(); loops[n] = g; if (want[n]) g.gain.setTargetAtTime(want[n], ctx.currentTime, .5);
   }
 }
 export function play(name, gain = 1, delay = 0, rate = 1) {
@@ -77,7 +80,8 @@ export function play(name, gain = 1, delay = 0, rate = 1) {
   const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buf[name]; s.playbackRate.value = rate; g.gain.value = gain;
   s.connect(g).connect(master); s.start(ctx.currentTime + delay); return s;
 }
-export function level(name, v, time = .15) { if (loops[name]) loops[name].gain.setTargetAtTime(v, ctx.currentTime, time); }
+const want = {};      // 音が始まる前に頼まれた大きさも覚えておく
+export function level(name, v, time = .15) { want[name] = v; if (loops[name]) loops[name].gain.setTargetAtTime(v, ctx.currentTime, time); }
 export function mute(m) { muted = m; if (master) master.gain.value = m ? 0 : .9; }
-export const ready = () => Object.keys(buf).length === Object.keys(MAKE).length;
+export const ready = () => Object.keys(MAKE).every(n => buf[n]);
 document.addEventListener('visibilitychange', () => { if (!ctx || !loops.crowd) return; document.hidden ? ctx.suspend() : ctx.resume().catch(() => {}); });
