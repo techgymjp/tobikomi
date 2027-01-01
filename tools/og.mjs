@@ -14,7 +14,7 @@ const pose = o => p.evaluate(o => {
 const URL0 = 'http://localhost:8123/tobikomi/';
 for (const l of want.length ? want : LANGS) {
   await p.goto(`${URL0}${l === 'ja' ? '' : l + '/'}?test`); await p.waitForSelector('body[data-ready]'); await pose({ sink: 95, since: .3 });
-  await p.addStyleTag({ content: `.icon{display:none!important}#title{display:block!important}#title .acts{display:none!important}
+  await p.addStyleTag({ content: `#title::before,body::after{display:none!important}.icon{display:none!important}#title{display:block!important}#title .acts{display:none!important}
     #title h1{position:absolute!important;inset:0 auto 0 0!important;display:flex!important;flex-direction:column!important;align-self:stretch!important;height:630px;justify-content:center;align-items:flex-start;width:${['ja', 'zh-Hant'].includes(l) ? 560 : 590}px;max-width:none!important;margin:0!important;padding:0 44px;background:#0a4f8f;color:#fff;font-size:${['ja', 'zh-Hant'].includes(l) ? 88 : l === 'de' ? 68 : 76}px!important;text-align:start;line-height:1.14;gap:0!important}
     #title h1 i{display:inline!important}#title h1 small{color:#ffd9d2;font-size:.52em!important;margin:22px 0 0!important}` });
   await p.evaluate(() => { document.documentElement.dir = document.documentElement.dir; const h = document.querySelector('h1'); while (h.scrollWidth > h.clientWidth + 1) h.style.setProperty('font-size', parseFloat(getComputedStyle(h).fontSize) - 4 + 'px', 'important'); });
