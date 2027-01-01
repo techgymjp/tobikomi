@@ -29,7 +29,7 @@ def splash(w, h):
 if __name__ == '__main__':
     BIG, WIDE = icon(1024), icon(1024, .72)
     BIG.save('assets/icon-only.png'); WIDE.save('assets/icon-background.png'); Image.new('RGBA', (1024, 1024)).save('assets/icon-foreground.png')
-    BIG.resize((512, 512), Image.LANCZOS).save('docs/store/icon-512.png')
+    BIG.resize((512, 512), Image.LANCZOS).save('docs/store/play/icon-512.png')
     for f in glob.glob(RES + 'mipmap-*/*.png'):
         n = Image.open(f).width; r = (n, n)
         if 'foreground' in f: Image.new('RGBA', r).save(f)
