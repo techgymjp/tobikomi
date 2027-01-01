@@ -198,6 +198,6 @@ if(uA<.99){float a=clamp(f*.75+.14+foam,0.,1.);gl_FragColor=vec4(mix(vec3(.02,.1
       // いちばん重い場面を何度か描いて速さを測り、遅い端末では最初から軽くする
       if (mobile) { const gl = renderer.getContext(), px = new Uint8Array(4), wait = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); wait(); const t = performance.now(); for (let i = 0; i < 6; i++) { renderer.render(scene, cam); wait(); } const ms = (performance.now() - t) / 6; if (ms > 10) ratio = Math.min(ratio, 1); if (ms > 20) { ratio = Math.min(ratio, .8); shadows = false; } size(); }
       for (const s of all) s.visible = false; },
-    cut() { first = true; zoom = 0; },
+    cut(all = true) { if (all) first = true; zoom = 0; },
   };
 }

@@ -17,7 +17,7 @@
 ## 見た目の素材
 
 - 選手：MakeHuman / MPFB2 の人体（CC0。PyPIの `anny` 0.6.2 に入っているもの）から `tools/assets/diver.py` で作る → `data/diver.*`。肌・水着・髪の画像（`data/skin.jpg`）と、凹凸・つや・くぼみ（`data/body.jpg`）は、続けて `diver_ao.py` で作る。髪の束・おくれ毛・まつげ・おだんごは `hair.py`（`diver.py` が読み込む）。最後に a〜d を付けると、4人それぞれになる。設定に出す顔は `tools/faces.mjs`
-- 顔に寄るカメラ：構える前の `introTime` 秒と、結果の前の `outroTime` 秒（`js/config.js`）。どちらも触れれば飛ばせる。まばたき・笑顔・残念な顔は `diver.py` が `data/diver.*` に入れる（動く点と動く量だけ）
+- 顔に寄るカメラ：構える前の `introTime` 秒と、結果の前の `outroTime` 秒（`js/config.js`）。ページを開いて最初の1本だけ見せ、触れれば飛ばせる。まばたき・笑顔・残念な顔は `diver.py` が `data/diver.*` に入れる（動く点と動く量だけ）
 - 会場：`tools/assets/hall.py` がBlender（`bpy` 4.5）で室内プールを組み、光を計算して画像に焼き込む → `data/plate.jpg`（観客席側）`deck.jpg`（床）`big.jpg` `rest.jpg`（飛び込み台）`env.png`（映り込み）`env.jpg`（映り込み）
 - 本人の目線の会場：`hall.py` の `pano` → `data/pano.jpg`（全方向を1枚にした絵。両端の壁の下にできる黒いすき間は、壁の色で塗ってからJPEGにする）
 - BGM：`tools/assets/bgm.py` で作る自作の曲 → `data/bgm.mp3`

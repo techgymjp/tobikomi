@@ -58,15 +58,16 @@ document.querySelectorAll('#how li').forEach((li, i) => li.insertAdjacentHTML('a
 // ── 画面の切り替え ──
 let view = null;
 let dive = new Dive(kind()), twin = null, firstDive = null, since2 = null, at = 'title', since = null, wall = 0, shown = false, rate = speed, cheered = false;
-let intro = 9, outro = 0;      // 顔に寄る場面の時間。introは構えてから、outroは浮いてから
+let faces = true, intro = 9, outro = 0;      // faces：開いて最初の1本だけ、顔の場面を見せる
+// 顔に寄る場面の時間。introは構えてから、outroは浮いてから
 let marks = null, shot = null, shotFile = null;
 // BGM：題名では普通に、構えの間は小さく。踏み切ったら消し、結果が出たら静かに戻す
 const BGM = { title: .5, how: .4, pick: .4, play: .26, result: .36 };
 const go = s => { at = s; body.dataset.at = s; snd.level('bgm', BGM[s], s === 'result' ? 1.2 : .6); };
-function reset() { dive = new Dive(kind()); twin = kind().pair && firstDive ? firstDive.echo() : null; since2 = null; marks = shot = shotFile = null; view?.pair(!!twin); since = null; shown = cheered = false; outro = 0; intro = 0; rate = speed; finger = null; keyCrouch = 0; snd.level('under', 0); snd.level('wind', 0); snd.level('crowd', .5, .4); }
+function reset() { dive = new Dive(kind()); twin = kind().pair && firstDive ? firstDive.echo() : null; since2 = null; marks = shot = shotFile = null; view?.pair(!!twin); since = null; shown = cheered = false; outro = 0; intro = faces ? 0 : 9; rate = speed; finger = null; keyCrouch = 0; snd.level('under', 0); snd.level('wind', 0); snd.level('crowd', .5, .4); }
 // 技のこつは、その技を初めて飛ぶ時から2回まで、構えている間だけ出す
 function tip() { const k = 'tip.' + opt.kind, n = +store.get(k) || 0, second = twin !== null, on = n < 2 && (!kind().pair || second); $('tip').textContent = on ? t['n' + opt.kind] : ''; if (on) store.set(k, n + 1); }
-function start() { snd.unlock(); snd.play('click'); store.set('seen', 1); reset(); tip(); go('play'); view.cut(); last = drawn = 0; }
+function start() { snd.unlock(); snd.play('click'); store.set('seen', 1); reset(); tip(); go('play'); view.cut(faces); last = drawn = 0; }
 $('play').onclick = () => { snd.unlock(); store.get('seen') ? start() : (snd.play('click'), go('how'), $('how').scrollTop = 0); };
 $('howBtn').onclick = () => { snd.unlock(); snd.play('click'); go('how'); $('how').scrollTop = 0; };
 $('howPlay').onclick = start;
@@ -154,7 +155,7 @@ function show() {
   if (marks && speed === 1 && marks.total > (parseFloat(store.get(bestKey('P'))) || 0)) store.set(bestKey('P'), marks.total.toFixed(2));
   body.classList.toggle('two', !!twin);
   $('again').textContent = one ? t.second : t.again; makeCard();
- shown = true; snd.level('under', .12, .5); snd.level('crowd', .3, .8);
+ shown = true; faces = false; snd.level('under', .12, .5); snd.level('crowd', .3, .8);
   $('n').textContent = r.cm; $('msg').textContent = r.clean ? t.clean : r.cm >= C.wetLine ? t.fail : t.small;
   $('result').classList.toggle('fail', r.cm >= C.wetLine);
   const f = (a, s, x = '') => `<span>${a}: <b class="${s === 'ok' ? 'ok' : ''}">${t[s]}</b>${x}</span>`;
@@ -218,7 +219,8 @@ function advance(dt) {
     dive.screen += dt; const r = dive.result;
     if (!cheered && dive.screen >= C.cheerDelay) { cheered = true; if (r.clean) snd.play('cheer', 1); else if (r.cm < C.wetLine) snd.play('clap', .5, .5); }
     // 水の中を見届けたら、浮いてきた所へ切り替えて顔に寄る。そのあと結果を出す
-    if (!outro && (!twin || since2 !== null) && dive.screen > (r.clean ? 1.9 : 1.6)) { outro = .001; for (const d of [dive, twin]) for (let i = 0; d && d.t < 3.4 && i < 80; i++) d.step(.05); snd.level('under', .12, .2); snd.level('crowd', .3, .5); }
+    if (!faces && !outro) { if (!shown && (!twin || since2 !== null) && dive.screen > (r.clean ? 2.3 : 1.9)) show(); }
+    else if (!outro && (!twin || since2 !== null) && dive.screen > (r.clean ? 1.9 : 1.6)) { outro = .001; for (const d of [dive, twin]) for (let i = 0; d && d.t < 3.4 && i < 80; i++) d.step(.05); snd.level('under', .12, .2); snd.level('crowd', .3, .5); }
     else if (outro) { outro += dt; if (!shown && outro > C.outroTime) show(); }
   }
 }
