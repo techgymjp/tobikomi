@@ -38,7 +38,7 @@ def shape(mix, height):
     v = V0.copy()
     for k, a in mix.items(): v += target(k) * a
     v = np.stack([v[:, 2], v[:, 1], -v[:, 0]], 1); b = v[:13380]
-    s = height / (b[:, 1].max() - b[:, 1].min()); v[:, 1] -= b[:, 1].min(); v *= s
+    s = height / (b[:, 1].max() - b[:, 1].min()); v[:, 1] -= b[:, 1].min(); v *= s; shape.scale = s
     J = {k: v[i].mean(0) for k, i in JV.items()}
     return v, J
 

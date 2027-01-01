@@ -12,13 +12,21 @@ vec3 pos(vec3 v){return rot(v)+2.*(gQ.w*gT.xyz-gT.w*gQ.xyz+cross(gQ.xyz,gT.xyz))
 
 // 1人分のデータを読む。who=a〜d
 export async function loadDiver(url, who, get, image, tex) {
-  const t = who === 'a' ? '' : '-' + who, [m, bin, iSkin, iBody] = await Promise.all([get(`${url}diver${t}.json?2`, 'json'), get(`${url}diver${t}.bin?2`, 'arrayBuffer'), image(`skin${t}.jpg?2`), image(`body${t}.jpg?2`)]);
+  const t = who === 'a' ? '' : '-' + who, [m, bin, iSkin, iBody] = await Promise.all([get(`${url}diver${t}.json?3`, 'json'), get(`${url}diver${t}.bin?3`, 'arrayBuffer'), image(`skin${t}.jpg?3`), image(`body${t}.jpg?3`)]);
   const at = (k, A) => new A(bin, m.sections[k][0], m.sections[k][1] / A.BYTES_PER_ELEMENT), g = new T.BufferGeometry();
   const q = at('position', Uint16Array), p = new Float32Array(q.length); for (let i = 0; i < q.length; i++) p[i] = q[i] / 65535 * m.size + m.lo[i % 3];
   const c8 = at('color', Uint8Array), c = new Float32Array(c8.length); for (let i = 0; i < c.length; i++) c[i] = i % 4 === 3 ? c8[i] / 255 : (c8[i] / 255) ** 2.2;
   g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setAttribute('normal', new T.BufferAttribute(at('normal', Int8Array), 3, true)); g.setAttribute('color', new T.BufferAttribute(c, 4));
   g.setAttribute('uv', new T.BufferAttribute(at('uv', Uint16Array), 2, true)); g.setAttribute('aBone', new T.BufferAttribute(at('bone', Uint8Array), 4)); g.setAttribute('aW', new T.BufferAttribute(at('weight', Uint8Array), 4, true)); g.setIndex(new T.BufferAttribute(at('index', Uint16Array), 1));
-  return { m, g, skin: tex(iSkin, true, T.RepeatWrapping), body: tex(iBody, false, T.RepeatWrapping) };
+  // 表情で動く点。0=まばたき 1=笑顔 2=残念。変わった時だけ点を置き直す
+  const at3 = at('faceAt', Uint16Array), mv = at('face', Int8Array), k = m.faceSize / 127, now = [0, 0, 0], P = g.attributes.position; P.setUsage(T.DynamicDrawUsage);
+  const home = new Float32Array(at3.length * 3); at3.forEach((v, i) => home.set(p.subarray(v * 3, v * 3 + 3), i * 3)); const lo = Math.min(...at3), hi = Math.max(...at3);
+  const face = w => {
+    if (w.every((v, i) => Math.abs(v - now[i]) < .004)) return; now.splice(0, 3, ...w); const [a, b, c] = w.map(v => v * k);
+    for (let i = 0, j = 0; i < at3.length; i++, j += 9) { const q = at3[i] * 3; for (let n = 0; n < 3; n++) p[q + n] = home[i * 3 + n] + mv[j + n] * a + mv[j + 3 + n] * b + mv[j + 6 + n] * c; }
+    P.clearUpdateRanges(); P.addUpdateRange(lo * 3, (hi - lo + 1) * 3); P.needsUpdate = true;
+  };
+  return { face, m, g, skin: tex(iSkin, true, T.RepeatWrapping), body: tex(iBody, false, T.RepeatWrapping) };
 }
 // 読んだデータから、動かせる1体を作る。二人同時の時は2体作る
 export function makeDiver({ m, g, skin, body }, water) {

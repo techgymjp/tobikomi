@@ -58,14 +58,15 @@ document.querySelectorAll('#how li').forEach((li, i) => li.insertAdjacentHTML('a
 // ── 画面の切り替え ──
 let view = null;
 let dive = new Dive(kind()), twin = null, firstDive = null, since2 = null, at = 'title', since = null, wall = 0, shown = false, rate = speed, cheered = false;
+let intro = 9, outro = 0;      // 顔に寄る場面の時間。introは構えてから、outroは浮いてから
 let marks = null, shot = null, shotFile = null;
 // BGM：題名では普通に、構えの間は小さく。踏み切ったら消し、結果が出たら静かに戻す
 const BGM = { title: .5, how: .4, pick: .4, play: .26, result: .36 };
 const go = s => { at = s; body.dataset.at = s; snd.level('bgm', BGM[s], s === 'result' ? 1.2 : .6); };
-function reset() { dive = new Dive(kind()); twin = kind().pair && firstDive ? firstDive.echo() : null; since2 = null; marks = shot = shotFile = null; view?.pair(!!twin); since = null; shown = cheered = false; rate = speed; finger = null; keyCrouch = 0; snd.level('under', 0); snd.level('wind', 0); snd.level('crowd', .5, .4); }
+function reset() { dive = new Dive(kind()); twin = kind().pair && firstDive ? firstDive.echo() : null; since2 = null; marks = shot = shotFile = null; view?.pair(!!twin); since = null; shown = cheered = false; outro = 0; intro = 0; rate = speed; finger = null; keyCrouch = 0; snd.level('under', 0); snd.level('wind', 0); snd.level('crowd', .5, .4); }
 // 技のこつは、その技を初めて飛ぶ時から2回まで、構えている間だけ出す
 function tip() { const k = 'tip.' + opt.kind, n = +store.get(k) || 0, second = twin !== null, on = n < 2 && (!kind().pair || second); $('tip').textContent = on ? t['n' + opt.kind] : ''; if (on) store.set(k, n + 1); }
-function start() { snd.unlock(); snd.play('click'); store.set('seen', 1); reset(); tip(); go('play'); last = drawn = 0; }
+function start() { snd.unlock(); snd.play('click'); store.set('seen', 1); reset(); tip(); go('play'); view.cut(); last = drawn = 0; }
 $('play').onclick = () => { snd.unlock(); store.get('seen') ? start() : (snd.play('click'), go('how'), $('how').scrollTop = 0); };
 $('howBtn').onclick = () => { snd.unlock(); snd.play('click'); go('how'); $('how').scrollTop = 0; };
 $('howPlay').onclick = start;
@@ -91,12 +92,13 @@ $('mute').onclick = () => { muted = !muted; store.set('mute', muted ? '1' : '0')
 // ── 操作 ──
 // 指の時刻まで計算を進めてから操作を当てる。実際の速さでは、1コマ分のずれでも結果が変わるため
 function sync(ts) { if (at !== 'play' || !last || since !== null || !(ts > last) || ts - last > 50) return; const dt = (ts - last) / 1000; last = ts; advance(dt); }
-let finger = null, keyCrouch = 0, keyAt = 0; const keys = new Set();
+let skipTap = false, finger = null, keyCrouch = 0, keyAt = 0; const keys = new Set();
 const crowdHush = () => snd.level('crowd', .06, .25);
 function jump(s) { $('tip').textContent = ''; dive.jump(s); if (twin) twin.jump(twin.strength); snd.level('bgm', 0, .12); snd.play('push', .8); snd.play('cheer', .22, 0, 1.05); snd.level('crowd', .03, .5); }
 const cv = $('c');
 cv.addEventListener('pointerdown', e => {
-  if (at !== 'play' || since !== null) return; e.preventDefault(); snd.unlock(); sync(e.timeStamp); if (since !== null) return;
+  if (at === 'play' && outro > .25) { e.preventDefault(); skipTap = true; return; }      // 顔の場面は、触れれば飛ばせる
+  if (at !== 'play' || since !== null) return; e.preventDefault(); snd.unlock(); intro = 9; sync(e.timeStamp); if (since !== null) return;
   try { cv.setPointerCapture(e.pointerId); } catch {}
   const f = { id: e.pointerId, x: e.clientX, y: e.clientY, low: e.clientY, lowAt: e.timeStamp, t: e.timeStamp, steer0: dive.steerTo };
   if (dive.phase !== 'ready') f.act = dive.press();
@@ -120,13 +122,13 @@ function up(e) {
   if (dive.phase === 'ready') { if (e.type === 'pointerup' && f.pull > .2 && f.rise > 10) flick(f, e.timeStamp); else dive.setCrouch(0); }
   else dive.release();
 }
-cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('pointerup', () => { if (skipTap) { skipTap = false; if (at === 'play' && outro && !shown) show(); } }); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('keydown', e => {
   if (e.code === 'Escape' && $('set').classList.contains('on')) return $('setClose').click();
   if (e.code === 'Escape' && $('sheet').classList.contains('on')) return closeSheet();
   if (at === 'result' && e.code === 'Space' && !e.repeat && !$('sheet').classList.contains('on') && (e.target === body || e.target === $('again'))) { e.preventDefault(); return $('again').click(); }
   if (at !== 'play' || !['Space', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.code)) return;
-  e.preventDefault(); if (e.repeat) return; sync(e.timeStamp); keys.add(e.code); snd.unlock();
+  e.preventDefault(); if (e.repeat) return; if (outro > .25 && !shown && e.code === 'Space') return show(); intro = 9; sync(e.timeStamp); keys.add(e.code); snd.unlock();
   if (e.code === 'ArrowUp' && dive.phase === 'ready' && keyCrouch > .2) jump(keyCrouch);
   if (e.code === 'Space' && dive.phase !== 'ready') dive.press();
 });
@@ -195,15 +197,16 @@ let ownNow = false;
 function frame(now) {
   requestAnimationFrame(frame); if (at === 'how' || at === 'pick') return;
   if (at === 'title' && mobile && (skip ^= 1)) return;      // タイトルでは半分の回数だけ描いて、電池を節約する
-  const dt = last ? clamp((now - last) / 1000, 0, .05) : 1 / 60; if (at === 'play' && drawn) view.measure((now - drawn) / 1000); last = Math.max(last, now); drawn = now;
-  advance(dt); const own = opt.eyes && at === 'play' && since === null; if (own !== ownNow) body.classList.toggle('own', ownNow = own);
-  view.draw(dt, wall, dive, at === 'title' ? 'title' : 'play', since, { eyes: opt.eyes, g: twin, since2 });
+  const dt = last ? clamp((now - last) / 1000, 0, .05) : 1 / 60; if (at === 'play' && drawn && !outro) view.measure((now - drawn) / 1000); last = Math.max(last, now); drawn = now;
+  advance(dt); const face = at === 'play' && since === null && dive.phase === 'ready' && intro < C.introTime ? 'calm' : outro && (at === 'play' || (at === 'result' && innerWidth >= 1000 && innerHeight > 620)) ? (dive.result.clean ? 'good' : dive.result.cm < C.wetLine ? 'ok' : 'bad') : null, own = opt.eyes && at === 'play' && since === null && !face; if (own !== ownNow) body.classList.toggle('own', ownNow = own);
+  view.draw(dt, wall, dive, at === 'title' ? 'title' : 'play', since, { eyes: opt.eyes, g: twin, since2, face, by: at === 'result' ? .25 + 100 / innerWidth : 0, quick: !!finger || keys.size > 0 || dive.phase !== 'ready' });
   if (since !== null && !shot && since > (dive.result.clean ? .13 : .3)) snap();
 }
 function advance(dt) {
   wall += dt; if (at === 'title' || at === 'how' || at === 'pick') return;
   if (at === 'play' && dive.phase === 'ready' && keys.has('ArrowDown')) { keyCrouch = Math.min(1, keyCrouch + dt * 2.4); dive.setCrouch(keyCrouch); crowdHush(); }
   if (keys.has('ArrowLeft') || keys.has('ArrowRight')) dive.steerTowards(dive.steerTo + (keys.has('ArrowRight') ? 1 : -1) * dt * 26);
+  if (at === 'play' && since === null) intro += dt;
   if (since !== null) { rate = since < .3 ? speed : Math.min(1, rate + dt * 2.2); since += dt * rate; }
   if (since2 !== null) since2 += dt * rate;
   if (twin) { if (twin.phase === 'ready') twin.setCrouch(dive.crouchTo); const w = twin.phase; twin.step(dt * rate); if (w === 'air' && twin.phase === 'water') { since2 = 0; view.entry2(twin.entryX, twin.result); hitSound(twin.result, .8); } }
@@ -214,7 +217,9 @@ function advance(dt) {
   if (since !== null) {
     dive.screen += dt; const r = dive.result;
     if (!cheered && dive.screen >= C.cheerDelay) { cheered = true; if (r.clean) snd.play('cheer', 1); else if (r.cm < C.wetLine) snd.play('clap', .5, .5); }
-    if (!shown && (!twin || since2 !== null) && dive.screen > (r.clean ? 2.3 : 1.9)) show();
+    // 水の中を見届けたら、浮いてきた所へ切り替えて顔に寄る。そのあと結果を出す
+    if (!outro && (!twin || since2 !== null) && dive.screen > (r.clean ? 1.9 : 1.6)) { outro = .001; for (const d of [dive, twin]) for (let i = 0; d && d.t < 3.4 && i < 80; i++) d.step(.05); snd.level('under', .12, .2); snd.level('crowd', .3, .5); }
+    else if (outro) { outro += dt; if (!shown && outro > C.outroTime) show(); }
   }
 }
 // 確認と、紹介画像を作る時に使う入口

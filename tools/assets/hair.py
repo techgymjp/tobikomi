@@ -5,7 +5,7 @@ def scatter(sel, m):        # 面の上に点をまく。位置・向き・画�
     t = TU[sel]; q = t[:, :, 0]; A = np.linalg.norm(np.cross(v2[q[:, 1]] - v2[q[:, 0]], v2[q[:, 2]] - v2[q[:, 0]]), axis=1); i = hr.choice(len(q), m, p=A / A.sum()); b = hr.dirichlet([1, 1, 1], m); f = lambda a, k: np.einsum('ij,ij...->i...', b, a[t[i, :, k]])
     return f(v2, 0), unit(f(HN, 0)), f(VT, 1), f(W0, 0), f(hm, 0)
 hw3 = W0[:, 5][tv].min(1); AP, AN, AU, AW, AH = scatter(hw3 > .2, 90000); hs = AH > .85; HP, HU, HW_ = AP[hs], AU[hs], AW[hs]; tA, tH = cKDTree(AP), cKDTree(HP)
-RV, RT, RC, RW, RU, RN = [], [], [], [], [], []; RO = 0
+RV, RT, RC, RW, RU, RN = [], [], [], [], [], []; RO = 0; LASH = []      # LASH：まばたきで動かす毛（始まりの番号、生え際の位置）
 def ribbon(c, nr, half, tilt, col=None, uvp=None):    # c=(束,点,3)、half=(束,点)の半分の幅。丸い毛束に見えるよう、左右のふちの向きを外へ傾ける
     global RO
     m, k = c.shape[:2]; tg = np.gradient(c, axis=1); sd = unit(np.cross(nr, tg)); L, R_ = c - sd * half[..., None], c + sd * half[..., None]; vv = np.stack([L, R_], 2).reshape(-1, 3); n_ = np.stack([unit(nr - sd * tilt), unit(nr + sd * tilt)], 2).reshape(-1, 3)
@@ -47,8 +47,9 @@ for s in 'lr':
         rows = np.array([np.flatnonzero(eye_[:, c]).max() if up else np.flatnonzero(eye_[:, c]).min() for c in cols]); ye, xe = gy[rows, 0], zb[rows, cols]; fit = lambda y_: np.poly1d(np.polyfit(zs_, y_, 4)); fy_, fx_ = fit(ye), fit(xe); m = (78 if up else 40) if not MAN else (54 if up else 24); z0 = np.linspace(zs_.min(), zs_.max(), m) + hr.normal(0, .00012, m); o_ = np.clip((z0 * out_ - zs_.min()) / np.ptp(zs_) if out_ > 0 else (zs_.max() - z0) / np.ptp(zs_), 0, 1)   # 目尻で1
         ln = (.0068 if up else .0033) * (.62 if MAN else 1) * (.55 + .45 * np.sin(np.pi * np.clip(o_ * .8 + .15, 0, 1))) * hr.uniform(.8, 1.15, m); fan = (o_ - .42) * .95 * out_ + hr.normal(0, .08, m); t = np.linspace(0, 1, 4)[None]; g = 1 if up else -1
         c = np.stack([fx_(z0)[:, None] + .0006 + ln[:, None] * (.95 * t - .30 * t ** 2), fy_(z0)[:, None] + g * (.0002 + ln[:, None] * ((-.10 if up else .2) * t + (.62 if up else .35) * t ** 2)), z0[:, None] + ln[:, None] * fan[:, None] * t], -1) + k0
+        if up: LASH.append((RO, np.repeat(c[:, 0], c.shape[1] * 2, 0)))
         ribbon(c, np.tile(unit(np.array([.45, .9 * g, 0])), c.shape[:2] + (1,)), .00016 * (1.1 - t) * np.ones((m, 1)), .2, lin('#0d0807') if who != 'd' else lin('#2e2622'))
-        if up: lid = c[:, 0]; ribbon(np.stack([lid], 0) + [.0002, .0001, 0], np.tile([.9, .43, 0], (1, m, 1)), np.full((1, m), .00032), .1, lin('#140b09'))   # 生え際の線
+        if up: lid = c[:, 0]; LASH.append((RO, np.repeat(lid, 2, 0))); ribbon(np.stack([lid], 0) + [.0002, .0001, 0], np.tile([.9, .43, 0], (1, m, 1)), np.full((1, m), .00032), .1, lin('#140b09'))   # 生え際の線
 if MAN: parts.append(tuple(np.concatenate(i) for i in (RV, RT, RC, RW, RU, RN)))
 else:
     # おだんご：ねじった髪を巻いた形

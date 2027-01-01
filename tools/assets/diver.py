@@ -99,8 +99,8 @@ hl = S01(.42, .78, Hs * 1.05 + .10 + (nf - .5) * .75 + (nm - .5) * .35) * S01(.0
 # 水着：体にぴったりした競技用。縫い目、縁のゴム、布の織り目、しわ
 z = np.abs(p[:, 2]); y = p[:, 1]; front = p[:, 0] > 0; leg = y - (crotch + np.maximum(0, z - .02) * 1.05)
 ys, zz_ = J['neck'][1] / 1.3941, abs(J['l-shoulder'][2]) / .1437; y = y / ys; z = z / zz_   # 基準の体に合わせて測る
-neck = np.where(front, 1.255 - z * .2 + S01(.045, .075, z) * .16, 1.215 + z * .5 + S01(.05, .1, z) * .12); arm = .150 - S01(1.17, 1.29, y) * .052 - z; strap = np.minimum(np.minimum(.021 - np.abs(z - .083), y - 1.2), 1.375 - y)
-sd = np.minimum(leg, np.maximum(np.minimum(neck - y, arm), strap)) if not MAN else np.minimum(p[:, 1] - (crotch + np.maximum(0, np.abs(p[:, 2]) - .02) * .72), crotch + .165 - .012 * front - p[:, 1]); sd = np.where(HW > .3, -1, sd); su = S01(-.0006, .0006, sd)
+fb = S01(-.03, .03, p[:, 0]); neck = fb * (1.255 - z * .2 + S01(.045, .075, z) * .16) + (1 - fb) * (1.215 + z * .5 + S01(.05, .1, z) * .12); arm = .150 - S01(1.17, 1.29, y) * .046 - z; smax = lambda a, b, k=.012: (a + b + np.sqrt((a - b) ** 2 + k * k) - k * np.exp(-np.abs(a - b) / k)) / 2; strap = np.minimum(np.minimum(.021 - np.abs(z - .083), y - 1.2), 1.375 - y)
+sd = np.minimum(leg, smax(np.minimum(neck - y, arm), strap) - .0015) if not MAN else np.minimum(p[:, 1] - (crotch + np.maximum(0, np.abs(p[:, 2]) - .02) * .72), crotch + .165 - .012 * front - p[:, 1]); sd = np.where(HW > .3, -1, sd); su = S01(-.0006, .0006, sd)
 zs = np.abs(at(smooth(v2, np.ones(n), e, deg, 40))[:, 2]); pan = zs - .078 + .05 * S01(.9, 1.15, y); cl = np.where((pan > 0)[:, None], lin(SUIT[0]), lin(SUIT[1])); cl = cl + (lin(SUIT[2]) - cl) * (1 - S01(.0028, .0036, np.abs(pan)))[:, None]
 wr = noise(p, [14, 46, 14], 3); cl = cl * (.80 + .4 * wr)[:, None] * (.93 + .14 * noise(p, 600))[:, None]; band = (1 - S01(.006, .0068, sd)); cl = cl * (1 - .35 * band)[:, None]
 sh = np.exp(-np.maximum(-sd, 0) / .0035) * (sd < 0); C *= (1 - .5 * sh * (sd > -.02))[:, None]
@@ -136,19 +136,27 @@ for s in 'lr':
     w = np.zeros((len(ids), len(BONES))); w[:, 5] = 1; fr = ev[:, 0] > c[0]; uu = in_(EYE, *(np.clip(np.stack([ev[:, 2] - c[2], c[1] - ev[:, 1]]) / .027 + .5, 0, 1)))
     parts.append((ev, np.vectorize(re.get)(tris(f'helper-{s}-eye')), np.zeros((len(ids), 4)), w, uu, None))
 exec(open(os.path.dirname(os.path.abspath(__file__)) + '/hair.py').read())
+# 表情：まばたき、笑顔、残念な顔。動く点だけを、動く量で持つ
+race = dict(a='asian', b='asian', c='african', d='caucasian')[who]; ex = lambda **k: sum(target(f'expression/units/{race}/' + n.replace('_', '-')) * a for n, a in k.items()); LR = lambda n, a: {n.replace('#', s): a for s in ('left', 'right')}
+MO = [ex(**LR('eye_#_closure', 1 - dict(a=.16, b=.04, c=.10, d=0)[who])), ex(mouth_corner_puller=.75, **LR('eye_#_closure', .14), **LR('eyebrows_#_up', .12)), ex(mouth_depression=.45, mouth_compression=.25, **LR('eyebrows_#_inner_up', .65), **LR('eye_#_closure', .18))]
+MO = np.stack([np.stack([m[:, 2], m[:, 1], -m[:, 0]], 1) * shape.scale * k_ for m in MO], 1)      # 点×3×xyz
 off = 0; VV, TT, CC, WW, NN, UV = [], [], [], [], [], []
 for pv, pt, pc, pw, pu, pn in parts: VV.append(pv); TT.append(pt + off); CC.append(pc); WW.append(pw); NN.append(normals(pv, pt) if pn is None else pn); UV.append(np.zeros((len(pv), 2)) if pu is None else pu); off += len(pv)
 VV, TT, CC, WW, NN, UV = map(np.concatenate, (VV, TT, CC, WW, NN, UV))
 # 使わない点を捨てる
 
+DM = np.zeros((off, 3, 3)); DM[:len(bi)] = MO[bi]; r0 = off - sum(len(i) for i in RV); near_ = np.flatnonzero(np.linalg.norm(MO[:13380, 0], axis=1) > .0004); lt = cKDTree(v2[near_])
+for o0, root in LASH:                   # まつげは、近くのまぶたと一緒に動く
+    d_, i_ = lt.query(root, 3); w_ = 1 / (d_ + 2e-4); DM[r0 + o0:r0 + o0 + len(root)] = (MO[near_[i_]] * (w_ / w_.sum(1, keepdims=True))[..., None, None]).sum(1)
 used = np.unique(TT); re = np.zeros(off, int); re[used] = range(len(used)); TT = re[TT]; VV, CC, WW, NN, UV = VV[used], CC[used], WW[used], NN[used], UV[used]
+DM = DM[used]; mi = np.flatnonzero(np.abs(DM).max((1, 2)) > .00012); ms = float(np.abs(DM).max()); print('表情で動く点', len(mi), ms)
 o = np.argsort(-WW, 1)[:, :4]; ww = np.take_along_axis(WW, o, 1); ww /= ww.sum(1, keepdims=True); wb = np.round(ww * 255).astype(int); wb[:, 0] += 255 - wb.sum(1)
 lo, hi = VV.min(0), VV.max(0); size = float((hi - lo).max()); q = np.round((VV - lo) / size * 65535).astype('<u2')
 pad = lambda b: b + b'\0' * (-len(b) % 4)
-secs = [('position', q.tobytes()), ('normal', np.round(NN * 127).astype('i1').tobytes()), ('color', np.round(np.clip(CC, 0, 1) ** np.array([1 / 2.2] * 3 + [1]) * 255).astype('u1').tobytes()), ('uv', np.round(np.clip(UV, 0, 1) * 65535).astype('<u2').tobytes()), ('bone', o.astype('u1').tobytes()), ('weight', wb.astype('u1').tobytes()), ('index', TT.astype('<u2').tobytes())]
+secs = [('position', q.tobytes()), ('normal', np.round(NN * 127).astype('i1').tobytes()), ('color', np.round(np.clip(CC, 0, 1) ** np.array([1 / 2.2] * 3 + [1]) * 255).astype('u1').tobytes()), ('uv', np.round(np.clip(UV, 0, 1) * 65535).astype('<u2').tobytes()), ('bone', o.astype('u1').tobytes()), ('weight', wb.astype('u1').tobytes()), ('index', TT.astype('<u2').tobytes()), ('faceAt', mi.astype('<u2').tobytes()), ('face', np.round(DM[mi] / ms * 127).astype('i1').tobytes())]
 blob_, meta = b'', {}
 for k, b in secs: meta[k] = [len(blob_), len(b)]; blob_ += pad(b)
 open(data + f'/diver{tail}.bin', 'wb').write(blob_)
 r = lambda x: [round(float(i), 4) for i in x]
-json.dump({'n': len(VV), 'lo': r(lo), 'size': size, 'sections': meta, 'bones': BONES, 'pivots': [r(p) for p in P], 'tips': {'top': round(float(top), 4), 'finger': r(J['l-finger-3-4']), 'toe': r(J['l-foot-2']), 'eye': r((J['l-eye'] + J['r-eye']) / 2)}, 'crotch': round(float(crotch), 4)}, open(data + f'/diver{tail}.json', 'w'))
+json.dump({'n': len(VV), 'faceSize': ms, 'lo': r(lo), 'size': size, 'sections': meta, 'bones': BONES, 'pivots': [r(p) for p in P], 'tips': {'top': round(float(top), 4), 'finger': r(J['l-finger-3-4']), 'toe': r(J['l-foot-2']), 'eye': r((J['l-eye'] + J['r-eye']) / 2)}, 'crotch': round(float(crotch), 4)}, open(data + f'/diver{tail}.json', 'w'))
 np.savez(out + '/mesh.npz', v=v2[bi], t=inv.reshape(-1, 3), uv=VT[ti], n=nb[bi]); print(len(VV), len(TT), len(blob_), {b: r(p) for b, p in zip(BONES, P)})

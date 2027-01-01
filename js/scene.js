@@ -129,6 +129,19 @@ if(uA<.99){float a=clamp(f*.75+.14+foam,0.,1.);gl_FragColor=vec4(mix(vec3(.02,.1
     for (const o of ownOnly) o.visible = true; renderer.compile(scene, cam); for (const o of ownOnly) o.visible = false;
   }).catch(e => { ownReady = null; throw e; });
   const e1 = new T.Vector3(), f1 = new T.Vector3(), u1 = new T.Vector3(), r1 = new T.Vector3(), mat4 = new T.Matrix4(), qTo = new T.Quaternion(), q0 = new T.Quaternion(); let pitch = 48, calmView = false, ownFirst = true;
+  // 顔に寄るカメラ。zoom=1で顔の大写し、0でいつもの位置
+  const fEye = new T.Vector3(), fTo = new T.Vector3(), fPos = new T.Vector3(), fRight = new T.Vector3(); let zoom = 0, zoomT = 0, fx = 1, mood = [0, 0], blinkAt = 1.1, side1 = 0;
+  const closeUp = (dt, face, by, quick) => {
+    if (face && !zoom) { zoom = 1; zoomT = 0; blinkAt = .55; mood = [0, 0]; side1 = by; fTo.set(0, -99, 0); }
+    else if (!face) { zoom = calmView ? 0 : Math.max(0, zoom - dt / (quick ? .3 : .75)); if (!zoom) asset.face([0, 0, 0]); }
+    const near = own ? .04 : zoom ? .3 : 1.5; if (!zoom) { if (cam.near !== near || (!own && cam.fov !== 50)) { cam.near = near; if (!own) cam.fov = 50; cam.updateProjectionMatrix(); sizeS(); } return; }
+    zoomT += dt; diver.look(e1, f1, u1); if (fTo.y < -90) { fx = f1.x < 0 ? -1 : 1; fTo.copy(e1); } fTo.lerp(e1, 1 - Math.exp(-dt * 5)); side1 += (by - side1) * (1 - Math.exp(-dt * 4));
+    // まばたきと、出来に合わせた表情
+    if (zoomT > blinkAt + .24) blinkAt = zoomT + 1.3 + (zoomT * 7.3 % 1) * 1.6; const b = clamp(1 - Math.abs(zoomT - blinkAt - .1) / .1, 0, 1), want = face === 'good' ? [1, 0] : face === 'ok' ? [.4, 0] : face === 'bad' ? [0, 1] : [0, 0], k = clamp((zoomT - .35) / .7, 0, 1); mood = want.map(v => v * k * k * (3 - 2 * k)); asset.face([b * b * (3 - 2 * b), ...mood]);
+    const e = zoom * zoom * (3 - 2 * zoom), dist = 1.5 - (calmView ? 0 : .14 * Math.min(1, zoomT / 1.8)), tall = Math.max(.42, .31 / cam.aspect);
+    fEye.set(fTo.x - fx * .045, fTo.y + tall * (u1.y < 0 ? -.13 : .07), 0); fPos.set(fEye.x + fx * .58 * dist, fTo.y + .05, .81 * dist); fRight.set(.81, 0, -.58 * fx).multiplyScalar(side1 * tall * cam.aspect); fEye.add(fRight); fPos.add(fRight);
+    cam.near = near; cam.fov = 50 + (2 * Math.atan(tall / 2 / dist) * 180 / Math.PI - 50) * e; cam.updateProjectionMatrix(); sizeS(); cam.position.lerpVectors(eye, fPos, e); fPos.lerpVectors(look, fEye, e); cam.lookAt(fPos); diver.mirror.visible = false; if (ghost) ghost.mirror.visible = false;      // 大写しでは、水に映る姿が胸の前に重なるので描かない
+  };
   const setOwn = on => { if (own === on) return; own = on; for (const o of sideOnly) o.visible = !on; for (const o of ownOnly) o.visible = on; if (!on) diver.hide(0); cam.near = on ? .04 : 1.5; cam.fov = on ? 84 : 50; cam.updateProjectionMatrix(); sizeS(); first = ownFirst = true; };
   let ratio = Math.min(devicePixelRatio || 1, mobile ? 1.5 : 2), w = 0, h = 0;
   const sizeS = () => { for (const q of [sp, sp2]) if (q) q.pu.uS.value = h * ratio / (2 * Math.tan(cam.fov * Math.PI / 360)); };
@@ -145,12 +158,12 @@ if(uA<.99){float a=clamp(f*.75+.14+foam,0.,1.);gl_FragColor=vec4(mix(vec3(.02,.1
     async setDiver(id) { const a = await loadDiver(base, id, get, image, tex), old = asset; drop(diver); drop(ghost); ghost = null; asset = a; diver = makeDiver(a, tWater); scene.add(diver, diver.mirror); old.g.dispose(); old.skin.dispose(); old.body.dispose(); renderer.compile(scene, cam); },
     pair(on) { if (on && !ghost) { ghost = makeDiver(asset, tWater); scene.add(ghost, ghost.mirror); if (!sp2) { sp2 = splashSet(-.95); sizeS(); } } if (ghost) ghost.visible = ghost.mirror.visible = !!on; if (!on) sp2?.show(null); },
     // since=水に入ってからの時間（なければnull）
-    draw(dt, time, d, mode, since, { eyes = false, g = null, since2 = null } = {}) {
+    draw(dt, time, d, mode, since, { eyes = false, g = null, since2 = null, face = null, by = 0, quick = false } = {}) {
       if (d.phase === 'ready') wet = 0; else if (d.phase === 'water') wet = 1;
       const calm = q => q.phase === 'ready' && !q.kind.arm ? 1 - q.crouch : 0;
       diver.update(d.sk, d.pose, d.face, d.x, d.y, d.join, wet, time, calm(d), { face: d.face_, palm: d.palm }); diver.mirror.visible = d.y < 5 && d.y > -.9;
       if (ghost && g) { ghost.visible = true; ghost.update(g.sk, g.pose, g.face, g.x, g.y, g.join, g.phase === 'water' ? 1 : 0, time + 2, calm(g), { face: g.face_, palm: g.palm, z: -.95 }); ghost.mirror.visible = g.y < 5 && g.y > -.9; } else if (ghost) ghost.visible = ghost.mirror.visible = false;
-      setOwn(eyes && mode === 'play' && since === null && ownOnly.length > 0);
+      setOwn(eyes && mode === 'play' && since === null && !face && ownOnly.length > 0); if (own || mode === 'title') zoom = 0;
       key.target.position.set(d.x, d.y, 0); key.position.copy(key.target.position).add(sun);
       const wide = clamp((cam.aspect - .8) / .8, 0, 1);
       if (mode === 'title') { eyeTo.set(3.2 - wide * 1.2, 8.6 - wide, 16); lookTo.set(1.1 - wide * 1.1, 7.6 - wide * 1.6, 0); }
@@ -163,7 +176,7 @@ if(uA<.99){float a=clamp(f*.75+.14+foam,0.,1.);gl_FragColor=vec4(mix(vec3(.02,.1
       else if (mode === 'title' || d.phase === 'ready') { const k = 1 - Math.exp(-dt * 3.2); eye.lerp(eyeTo, k); look.lerp(lookTo, k); gap = 1; }
       else { const k = 1 - Math.exp(-dt * 9 / Math.max(.02, gap)); gap = Math.max(0, gap - dt * 1.4); if (gap <= .02) { eye.copy(eyeTo); look.copy(lookTo); } else { eye.lerp(eyeTo, k); look.lerp(lookTo, k); } }
       uBlur.value += (clamp(Math.abs(eye.y - camY) / Math.max(dt, .008) * .0011 / 4, 0, .0022) - uBlur.value) * .5; camY = eye.y; if (calmView) uBlur.value = 0;
-      cam.position.copy(eye); cam.lookAt(look);
+      cam.position.copy(eye); cam.lookAt(look); closeUp(dt, face, by, quick);
       if (own) {
         // 台では足元と水を見下ろし、丸まる間は前を、開いたら頭の先の水面を見る
         const to = d.phase === 'ready' ? (d.kind.arm ? 20 : 26 + d.crouch * 8) : d.phase === 'push' ? 18 : d.wantTuck ? -6 : d.openAt !== undefined ? -58 : 8;
@@ -185,6 +198,6 @@ if(uA<.99){float a=clamp(f*.75+.14+foam,0.,1.);gl_FragColor=vec4(mix(vec3(.02,.1
       // いちばん重い場面を何度か描いて速さを測り、遅い端末では最初から軽くする
       if (mobile) { const gl = renderer.getContext(), px = new Uint8Array(4), wait = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); wait(); const t = performance.now(); for (let i = 0; i < 6; i++) { renderer.render(scene, cam); wait(); } const ms = (performance.now() - t) / 6; if (ms > 10) ratio = Math.min(ratio, 1); if (ms > 20) { ratio = Math.min(ratio, .8); shadows = false; } size(); }
       for (const s of all) s.visible = false; },
-    cut() { first = true; },
+    cut() { first = true; zoom = 0; },
   };
 }

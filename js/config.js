@@ -3,6 +3,10 @@ export const C = {
   // 時間の流れ。1で本物の速さ。URLに ?speed=0.33 のように付けると、ゆっくりにもできる
   timeScale: 1,
 
+  // 顔に寄るカメラ。構える前と、結果の前
+  introTime: 1.6,      // 触れれば、すぐに引く
+  outroTime: 2.0,      // 触れれば、すぐに結果を出す
+
   // 落ちる
   gravity: 9.81,
   platform: 10,        // 台の高さ
